@@ -161,7 +161,14 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.discover.outputs.matrix) }}
     runs-on: ubuntu-latest
+    # Keep this version aligned with tooling/scripts/screenshots/package-lock.json.
+    container: mcr.microsoft.com/playwright:v1.57.0-noble
+    defaults:
+      run:
+        shell: bash
     steps:
+      - name: Install rsync
+        run: apt-get update && apt-get install -y --no-install-recommends rsync
       - name: Check out shared docs tooling
         uses: actions/checkout@v7
         with:
@@ -199,16 +206,11 @@ jobs:
         run: npm ci --prefix version/scripts/screenshots
       - if: matrix.capture
         run: npm ci --prefix tooling/scripts/screenshots
-      - id: playwright-cache
+      - name: Verify Playwright image version
         if: matrix.capture
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('tooling/scripts/screenshots/package-lock.json') }}
-      - if: matrix.capture && steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx --prefix tooling/scripts/screenshots playwright install --with-deps chromium
-      - if: matrix.capture && steps.playwright-cache.outputs.cache-hit == 'true'
-        run: npx --prefix tooling/scripts/screenshots playwright install chromium
+        run: |
+          actual=$(node -p "require('./tooling/scripts/screenshots/node_modules/playwright/package.json').version")
+          test "$actual" = "1.57.0" || { printf 'Playwright image version 1.57.0 does not match package version %s\n' "$actual"; exit 1; }
       - if: matrix.capture
         run: npm run fixtures --prefix version/scripts/screenshots -- --output "$RUNNER_TEMP/library"
       - id: build-info
