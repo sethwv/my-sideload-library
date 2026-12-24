@@ -121,6 +121,17 @@ func TestFormatPublishedSpaceSeparatedTimestamp(t *testing.T) {
 	}
 }
 
+func TestFormatPublishedSlashDate(t *testing.T) {
+	for _, raw := range []string{"5/20/1993", "05/20/1993"} {
+		if got := formatPublished(raw); got != "05/20/1993" {
+			t.Errorf("formatPublished(%q) = %q, want 05/20/1993", raw, got)
+		}
+		if got := formatPublishedYear(raw); got != "1993" {
+			t.Errorf("formatPublishedYear(%q) = %q, want 1993", raw, got)
+		}
+	}
+}
+
 func TestRenderAdminIntegrationsTabsAndForms(t *testing.T) {
 	tests := []struct {
 		name           string

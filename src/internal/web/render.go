@@ -245,7 +245,7 @@ func formatPublishedYear(raw string) string {
 	return raw
 }
 
-var publishedDateLayouts = []string{time.RFC3339, "2006-01-02 15:04:05Z07:00", "2006-01-02", "2006-01", "2006"}
+var publishedDateLayouts = []string{time.RFC3339, "2006-01-02 15:04:05Z07:00", "2006-01-02", "2006-01", "2006", "1/2/2006"}
 
 var (
 	templateBaseOnce sync.Once
