@@ -2,6 +2,7 @@ package index
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -341,6 +342,56 @@ func TestApplyEnrichment_FillsMissingAuthor(t *testing.T) {
 				t.Fatalf("author after scan = %q, want %q (err %v)", got.Author, want, err)
 			}
 		})
+	}
+}
+
+func TestApplyEnrichment_RepairsTitleInAuthorForChaptarr(t *testing.T) {
+	for _, tc := range []struct {
+		author string
+		source string
+		want   string
+	}{
+		{"To Have ( & Have Not) (v5.0)", SourceChaptarr, "Ernest Hemingway"},
+		{"To Have ( & Have Not) (v5.0)", SourceHardcover, "To Have ( & Have Not) (v5.0)"},
+		{"Ernest Hemingway", SourceChaptarr, "Ernest Hemingway"},
+		{"Different Author", SourceChaptarr, "Different Author"},
+	} {
+		t.Run(tc.author+tc.source, func(t *testing.T) {
+			libDir := t.TempDir()
+			writeTestEpub(t, filepath.Join(libDir, "book.epub"), "Hemingway, Ernest - Novel 04", strings.ReplaceAll(tc.author, "&", "&amp;"))
+			db := openTestDB(t)
+			if err := db.Scan([]string{libDir}, nil); err != nil {
+				t.Fatal(err)
+			}
+			books, err := db.List(SortTitle, false, 1, 10, Filter{})
+			if err != nil || len(books) != 1 {
+				t.Fatalf("books = %v, err = %v", books, err)
+			}
+			id := books[0].ID
+			original := books[0].Author
+			if tc.want == tc.author {
+				tc.want = original
+			}
+			if err := db.ApplyEnrichment(id, MetadataPatch{Title: "To Have and Have Not", Author: "Ernest Hemingway"}, tc.source); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Reimport([]string{libDir}, nil); err != nil {
+				t.Fatal(err)
+			}
+			got, err := db.Get(id)
+			if err != nil || got.Author != tc.want {
+				t.Fatalf("author = %q, want %q, err %v", got.Author, tc.want, err)
+			}
+		})
+	}
+}
+
+func TestAuthorLooksLikeTitlePreservesAuthorNames(t *testing.T) {
+	if !authorLooksLikeTitle("To Have ( & Have Not) (v5.0)", "To Have and Have Not", "Ernest Hemingway") {
+		t.Fatal("title-shaped author was not identified")
+	}
+	if authorLooksLikeTitle("Martha Stewart", "Martha Stewart's Homekeeping Handbook", "Martha Stewart") {
+		t.Fatal("valid author was classified as a title")
 	}
 }
 

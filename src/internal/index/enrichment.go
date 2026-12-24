@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/sethwv/my-sideload-library/internal/epub"
 )
@@ -79,6 +80,8 @@ const needsEnrichmentWhere = `(COALESCE(be.status, '') = '' OR (be.status = 'err
 		OR be.rating IS NULL OR be.rating = 0
 		OR b.has_cover = 0
 		OR LOWER(TRIM(COALESCE(b.author, ''))) IN ('', 'unknown')
+		OR (be.source = 'chaptarr' AND LENGTH(TRIM(be.title)) >= 7
+		    AND INSTR(LOWER(b.author), LOWER(SUBSTR(TRIM(be.title), 1, 7))) > 0)
 	)`
 
 // BooksNeedingEnrichment returns up to limit books that haven't been checked
@@ -366,6 +369,11 @@ func (d *DB) ApplyEnrichment(bookID int64, patch MetadataPatch, source string) e
 		}
 		authors := epub.CleanAuthorNames([]string{patch.Author})
 		if len(authors) > 0 && !strings.EqualFold(strings.TrimSpace(authors[0]), "unknown") {
+			var scannedAuthor string
+			if err := tx.QueryRow(`SELECT COALESCE(author, '') FROM books WHERE id = ?`, bookID).Scan(&scannedAuthor); err != nil {
+				return err
+			}
+			repair := source == SourceChaptarr && authorLooksLikeTitle(scannedAuthor, patch.Title, patch.Author)
 			_, err := tx.Exec(`UPDATE book_enrichment SET author = ?, sort_author = ?
 				WHERE book_id = ? AND EXISTS (
 					SELECT 1 FROM books WHERE id = ? AND LOWER(TRIM(COALESCE(author, ''))) IN ('', 'unknown')
@@ -373,6 +381,12 @@ func (d *DB) ApplyEnrichment(bookID int64, patch MetadataPatch, source string) e
 				strings.Join(authors, " & "), epub.SortAuthorName(authors[0]), bookID, bookID)
 			if err != nil {
 				return err
+			}
+			if repair {
+				if _, err := tx.Exec(`UPDATE book_enrichment SET author = ?, sort_author = ?, author_from_title_repair = 1 WHERE book_id = ?`,
+					strings.Join(authors, " & "), epub.SortAuthorName(authors[0]), bookID); err != nil {
+					return err
+				}
 			}
 		}
 		switch source {
@@ -383,6 +397,34 @@ func (d *DB) ApplyEnrichment(bookID int64, patch MetadataPatch, source string) e
 		}
 		return nil
 	})
+}
+
+// authorLooksLikeTitle identifies a scanned byline made from the matched title,
+// without replacing a byline that shares a name with the provider's author.
+func authorLooksLikeTitle(author, title, providerAuthor string) bool {
+	words := func(s string) map[string]bool {
+		result := make(map[string]bool)
+		for _, word := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) }) {
+			if len([]rune(word)) >= 3 {
+				result[word] = true
+			}
+		}
+		return result
+	}
+	authorWords, titleWords, providerWords := words(author), words(title), words(providerAuthor)
+	if len(authorWords) < 2 || len(providerWords) == 0 {
+		return false
+	}
+	matched := 0
+	for word := range authorWords {
+		if providerWords[word] {
+			return false
+		}
+		if titleWords[word] {
+			matched++
+		}
+	}
+	return matched >= 2 && matched*3 >= len(authorWords)*2
 }
 
 func mergeProviderMetadata(cur, patch MetadataPatch) MetadataPatch {

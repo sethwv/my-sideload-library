@@ -32,8 +32,8 @@ const (
 	effectiveSeriesIndex   = `COALESCE(be.series_index, b.series_index)`
 	effectivePublishedDate = `COALESCE(be.published_date, b.published_date)`
 	effectiveTitle         = `COALESCE(be.title, b.title)`
-	effectiveAuthor        = `CASE WHEN LOWER(TRIM(COALESCE(b.author, ''))) IN ('', 'unknown') THEN COALESCE(be.author, b.author) ELSE b.author END`
-	effectiveSortAuthor    = `CASE WHEN LOWER(TRIM(COALESCE(b.author, ''))) IN ('', 'unknown') THEN COALESCE(be.sort_author, b.sort_author) ELSE b.sort_author END`
+	effectiveAuthor        = `CASE WHEN COALESCE(be.author_from_title_repair, 0) = 1 OR LOWER(TRIM(COALESCE(b.author, ''))) IN ('', 'unknown') THEN COALESCE(be.author, b.author) ELSE b.author END`
+	effectiveSortAuthor    = `CASE WHEN COALESCE(be.author_from_title_repair, 0) = 1 OR LOWER(TRIM(COALESCE(b.author, ''))) IN ('', 'unknown') THEN COALESCE(be.sort_author, b.sort_author) ELSE b.sort_author END`
 	effectiveDescription   = `COALESCE(be.description, b.description)`
 	effectivePublisher     = `COALESCE(be.publisher, b.publisher)`
 )
