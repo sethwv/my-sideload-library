@@ -341,7 +341,7 @@ func (s *Server) renderConnectedShelf(w http.ResponseWriter, r *http.Request, sh
 	if dir == "desc" {
 		toggleDir = "asc"
 	}
-	data := map[string]any{"Title": shelf.Name, "Heading": shelf.Name, "Books": books, "BookCards": cards, "Sort": sort, "Dir": dir, "ToggleDir": toggleDir, "Page": page, "PrevPage": page - 1, "NextPage": page + 1, "HasNext": page < totalPages, "TotalPages": totalPages, "Pages": pages, "Query": search, "Action": "/shelves/" + strconv.FormatInt(shelf.ID, 10), "ShelfMemberships": memberships, "ViewingShelfID": shelf.ID, "Locations": locations, "FavoritesShelfID": favoritesShelfID, "EditableShelfCount": len(shelves), "RecentShelves": recentShelves, "ShelfDownloadFormat": "epub", "ShelfDownloadBooks": books, "ProviderSort": true, "Total": total}
+	data := map[string]any{"Title": shelf.Name, "Heading": shelf.Name, "Books": books, "BookCards": cards, "Sort": sort, "Dir": dir, "ToggleDir": toggleDir, "Page": page, "PrevPage": page - 1, "NextPage": page + 1, "HasNext": page < totalPages, "TotalPages": totalPages, "Pages": pages, "Query": search, "Name": "", "Action": "/shelves/" + strconv.FormatInt(shelf.ID, 10), "ShelfMemberships": memberships, "ViewingShelfID": shelf.ID, "Locations": locations, "FavoritesShelfID": favoritesShelfID, "EditableShelfCount": len(shelves), "RecentShelves": recentShelves, "ShelfDownloadFormat": "epub", "ShelfDownloadBooks": books, "ProviderSort": true, "Total": total}
 	mergeInto(data, base)
 	render(w, "library.html", data)
 }

@@ -268,6 +268,15 @@ func TestConnectedShelfUsesLibraryControlsAndGhostCards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, page := range []string{"", "?page=2"} {
+		req := authenticatedRequest(t, server, http.MethodGet, "/shelves/"+strconv.FormatInt(shelfID, 10)+page, "reader", nil)
+		req.SetPathValue("id", strconv.FormatInt(shelfID, 10))
+		recorder := httptest.NewRecorder()
+		server.Auth.RequireAuth(http.HandlerFunc(server.ShelfHandler)).ServeHTTP(recorder, req)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("page %q status = %d: %s", page, recorder.Code, recorder.Body.String())
+		}
+	}
 	req := authenticatedRequest(t, server, http.MethodGet, "/shelves/"+strconv.FormatInt(shelfID, 10)+"?q=second", "reader", nil)
 	req.SetPathValue("id", strconv.FormatInt(shelfID, 10))
 	recorder := httptest.NewRecorder()
