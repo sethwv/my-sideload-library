@@ -32,19 +32,21 @@ const (
 	effectiveSeriesIndex   = `COALESCE(be.series_index, b.series_index)`
 	effectivePublishedDate = `COALESCE(be.published_date, b.published_date)`
 	effectiveTitle         = `COALESCE(be.title, b.title)`
+	effectiveAuthor        = `CASE WHEN LOWER(TRIM(COALESCE(b.author, ''))) IN ('', 'unknown') THEN COALESCE(be.author, b.author) ELSE b.author END`
+	effectiveSortAuthor    = `CASE WHEN LOWER(TRIM(COALESCE(b.author, ''))) IN ('', 'unknown') THEN COALESCE(be.sort_author, b.sort_author) ELSE b.sort_author END`
 	effectiveDescription   = `COALESCE(be.description, b.description)`
 	effectivePublisher     = `COALESCE(be.publisher, b.publisher)`
 )
 
 var sortColumns = map[SortKey]string{
 	SortTitle:    "b.sort_title",
-	SortAuthor:   "b.sort_author",
+	SortAuthor:   effectiveSortAuthor,
 	SortAdded:    "b.added_at",
 	SortSeries:   effectiveSeries + ", " + effectiveSeriesIndex,
 	SortReleased: effectivePublishedDate,
 }
 
-const bookColumns = `b.id, b.library_root, b.file_path, b.file_size, b.file_mtime, ` + effectiveTitle + `, b.sort_title, b.author, b.sort_author,
+const bookColumns = `b.id, b.library_root, b.file_path, b.file_size, b.file_mtime, ` + effectiveTitle + `, b.sort_title, ` + effectiveAuthor + `, ` + effectiveSortAuthor + `,
 	` + effectiveSeries + `, ` + effectiveSeriesIndex + `, ` + effectiveDescription + `, b.language, ` + effectivePublisher + `, ` + effectivePublishedDate + `, b.identifier,
 	b.cover_path, b.has_cover, b.added_at, b.updated_at, b.parse_error,
 	be.genres, be.pages, be.isbn, be.rating`
@@ -117,7 +119,7 @@ func buildWhereClause(f Filter) (string, []any) {
 
 	if f.Search != "" {
 		term := "%" + f.Search + "%"
-		conds = append(conds, fmt.Sprintf(`(b.title LIKE ? OR b.author LIKE ? OR %s LIKE ?)`, effectiveSeries))
+		conds = append(conds, fmt.Sprintf(`(%s LIKE ? OR %s LIKE ? OR %s LIKE ?)`, effectiveTitle, effectiveAuthor, effectiveSeries))
 		args = append(args, term, term, term)
 	}
 	if f.Author != "" {
@@ -131,7 +133,7 @@ func buildWhereClause(f Filter) (string, []any) {
 		// order) need a "Force full reimport" to pick this up, same as any
 		// other EPUB-parsing fix in this codebase.
 		esc := escapeLike(f.Author)
-		conds = append(conds, `(b.author = ? OR b.author LIKE ? ESCAPE '\' OR b.author LIKE ? ESCAPE '\' OR b.author LIKE ? ESCAPE '\')`)
+		conds = append(conds, fmt.Sprintf(`(%[1]s = ? OR %[1]s LIKE ? ESCAPE '\' OR %[1]s LIKE ? ESCAPE '\' OR %[1]s LIKE ? ESCAPE '\')`, effectiveAuthor))
 		args = append(args, f.Author, esc+" & %", "% & "+esc, "% & "+esc+" & %")
 	}
 	if f.Series != "" {
@@ -190,11 +192,11 @@ type NameCount struct {
 // reimport (reimporting is still needed for the *stored* column itself,
 // and thus for Filter.Author's component matching, to be consistent).
 func (d *DB) ListAuthors(f Filter) ([]NameCount, error) {
-	conds := append([]string{`b.author != ''`}, hideMatchConds(f)...)
+	conds := append([]string{effectiveAuthor + ` != ''`}, hideMatchConds(f)...)
 	rows, err := d.sql.Query(fmt.Sprintf(`
-		SELECT b.author, COUNT(*) FROM %s
+		SELECT %s, COUNT(*) FROM %s
 		WHERE %s
-		GROUP BY b.author`, bookFrom, strings.Join(conds, " AND ")))
+		GROUP BY %s`, effectiveAuthor, bookFrom, strings.Join(conds, " AND "), effectiveAuthor))
 	if err != nil {
 		return nil, fmt.Errorf("list authors: %w", err)
 	}

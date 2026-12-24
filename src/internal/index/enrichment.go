@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/sethwv/my-sideload-library/internal/epub"
 )
 
 // EnrichmentCandidate is the minimal data needed to search Hardcover (or
@@ -39,6 +41,7 @@ const (
 // while an explicit admin edit always wins.
 type MetadataPatch struct {
 	Title         string
+	Author        string
 	Series        string
 	SeriesIndex   float64
 	PublishedDate string
@@ -75,6 +78,7 @@ const needsEnrichmentWhere = `(COALESCE(be.status, '') = '' OR (be.status = 'err
 		OR be.isbn IS NULL OR be.isbn = ''
 		OR be.rating IS NULL OR be.rating = 0
 		OR b.has_cover = 0
+		OR LOWER(TRIM(COALESCE(b.author, ''))) IN ('', 'unknown')
 	)`
 
 // BooksNeedingEnrichment returns up to limit books that haven't been checked
@@ -359,6 +363,17 @@ func (d *DB) ApplyEnrichment(bookID int64, patch MetadataPatch, source string) e
 		final := mergeProviderMetadata(cur, patch)
 		if err := upsertEnrichment(tx, bookID, final, "done", source); err != nil {
 			return err
+		}
+		authors := epub.CleanAuthorNames([]string{patch.Author})
+		if len(authors) > 0 && !strings.EqualFold(strings.TrimSpace(authors[0]), "unknown") {
+			_, err := tx.Exec(`UPDATE book_enrichment SET author = ?, sort_author = ?
+				WHERE book_id = ? AND EXISTS (
+					SELECT 1 FROM books WHERE id = ? AND LOWER(TRIM(COALESCE(author, ''))) IN ('', 'unknown')
+				) AND COALESCE(author, '') = ''`,
+				strings.Join(authors, " & "), epub.SortAuthorName(authors[0]), bookID, bookID)
+			if err != nil {
+				return err
+			}
 		}
 		switch source {
 		case SourceChaptarr:

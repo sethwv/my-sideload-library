@@ -13,6 +13,7 @@ import (
 func hardcoverMetadataPatch(match hardcover.Match, detail hardcover.Detail) index.MetadataPatch {
 	return index.MetadataPatch{
 		Title:         match.Title,
+		Author:        strings.Join(match.Authors, " & "),
 		Series:        match.Series,
 		SeriesIndex:   match.SeriesIndex,
 		PublishedDate: match.ReleaseDate,
@@ -30,6 +31,7 @@ func hardcoverMetadataPatch(match hardcover.Match, detail hardcover.Detail) inde
 func mergeChaptarrFields(match chaptarr.Book, hc hardcover.Match, hcDetail hardcover.Detail) index.MetadataPatch {
 	f := index.MetadataPatch{
 		Title:       match.Title,
+		Author:      strings.Join(match.Authors, " & "),
 		Series:      match.Series,
 		SeriesIndex: match.SeriesIndex,
 		Genres:      match.Genres,
@@ -37,6 +39,9 @@ func mergeChaptarrFields(match chaptarr.Book, hc hardcover.Match, hcDetail hardc
 	}
 	if f.Title == "" {
 		f.Title = hc.Title
+	}
+	if f.Author == "" {
+		f.Author = strings.Join(hc.Authors, " & ")
 	}
 	if f.Series == "" {
 		f.Series, f.SeriesIndex = hc.Series, hc.SeriesIndex

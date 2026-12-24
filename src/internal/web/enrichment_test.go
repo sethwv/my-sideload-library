@@ -94,6 +94,7 @@ func TestResolveCoverURLRejectsUnsafeTargets(t *testing.T) {
 func TestMergeChaptarrFields_ChaptarrWinsWhenBothHaveAField(t *testing.T) {
 	match := chaptarr.Book{
 		Title:       "Onyx Storm",
+		Authors:     []string{"Rebecca Yarros"},
 		Series:      "The Empyrean",
 		SeriesIndex: 3,
 		Genres:      []string{"Fantasy"},
@@ -101,6 +102,7 @@ func TestMergeChaptarrFields_ChaptarrWinsWhenBothHaveAField(t *testing.T) {
 	}
 	hc := hardcover.Match{
 		Title:       "Onyx Storm (Hardcover title)",
+		Authors:     []string{"Other Author"},
 		Series:      "Empyrean (Hardcover series)",
 		SeriesIndex: 99,
 		Genres:      []string{"Romance"},
@@ -112,6 +114,9 @@ func TestMergeChaptarrFields_ChaptarrWinsWhenBothHaveAField(t *testing.T) {
 	}
 	if len(f.Genres) != 1 || f.Genres[0] != "Fantasy" {
 		t.Errorf("Genres = %v, want Chaptarr's [Fantasy] to win", f.Genres)
+	}
+	if f.Author != "Rebecca Yarros" {
+		t.Errorf("Author = %q, want Chaptarr author", f.Author)
 	}
 }
 
@@ -163,6 +168,7 @@ func TestMergeChaptarrFields_HardcoverFillsWhatChaptarrLacks(t *testing.T) {
 	match := chaptarr.Book{Title: "Onyx Storm"}
 	hc := hardcover.Match{
 		Title:       "Onyx Storm",
+		Authors:     []string{"Rebecca Yarros"},
 		Description: "A dragon rider saga.",
 		ReleaseDate: "2026-01-20",
 		Pages:       512,
@@ -171,6 +177,9 @@ func TestMergeChaptarrFields_HardcoverFillsWhatChaptarrLacks(t *testing.T) {
 	}
 	hcDetail := hardcover.Detail{Publisher: "Entangled: Red Tower Books"}
 	f := mergeChaptarrFields(match, hc, hcDetail)
+	if f.Author != "Rebecca Yarros" || hardcoverMetadataPatch(hc, hcDetail).Author != "Rebecca Yarros" {
+		t.Errorf("Hardcover author not propagated: %+v", f)
+	}
 	if f.Description != "A dragon rider saga." {
 		t.Errorf("Description = %q, want Hardcover's (Chaptarr never has one)", f.Description)
 	}

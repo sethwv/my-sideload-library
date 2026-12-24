@@ -440,7 +440,11 @@ func (s *Server) processHardcoverMatch(ctx context.Context, c index.EnrichmentCa
 		return false
 	}
 
-	matches, err := s.Hardcover.Search(ctx, c.Title, c.Author, c.Identifier)
+	author := c.Author
+	if strings.EqualFold(strings.TrimSpace(author), "unknown") {
+		author = ""
+	}
+	matches, err := s.Hardcover.Search(ctx, c.Title, author, c.Identifier)
 	if err != nil {
 		s.log().Error("enrichment queue: search failed for book")
 		if hardcover.Retryable(err) {
@@ -457,7 +461,7 @@ func (s *Server) processHardcoverMatch(ctx context.Context, c index.EnrichmentCa
 		}
 		return true
 	}
-	best, ok := hardcover.BestConfidentMatch(matches, c.Title, c.Author)
+	best, ok := hardcover.BestConfidentMatch(matches, c.Title, author)
 	if !ok {
 		if err := s.DB.SetEnrichmentStatus(c.ID, "no_match"); err != nil {
 			s.log().Error("enrichment queue: mark no_match failed for book")

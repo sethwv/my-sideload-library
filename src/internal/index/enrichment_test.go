@@ -300,6 +300,50 @@ func TestApplyEnrichment_OverwritesTitleSeriesAndAlwaysFillableFields(t *testing
 	}
 }
 
+func TestApplyEnrichment_FillsMissingAuthor(t *testing.T) {
+	for _, original := range []string{"", "Unknown", "Existing Author"} {
+		t.Run(original, func(t *testing.T) {
+			libDir := t.TempDir()
+			writeTestEpub(t, filepath.Join(libDir, "book.epub"), "A Book", original)
+			db := openTestDB(t)
+			if err := db.Scan([]string{libDir}, nil); err != nil {
+				t.Fatal(err)
+			}
+			books, err := db.List(SortTitle, false, 1, 10, Filter{})
+			if err != nil || len(books) != 1 {
+				t.Fatalf("list books: %v, %v", books, err)
+			}
+			id := books[0].ID
+			if err := db.ApplyEnrichment(id, MetadataPatch{Author: "Jane Doe"}, SourceChaptarr); err != nil {
+				t.Fatal(err)
+			}
+			want := "Jane Doe"
+			if original == "Existing Author" {
+				want = original
+			}
+			got, err := db.Get(id)
+			if err != nil || got.Author != want {
+				t.Fatalf("author = %q, want %q (err %v)", got.Author, want, err)
+			}
+			filtered, err := db.List(SortAuthor, false, 1, 10, Filter{Author: want})
+			if err != nil || len(filtered) != 1 {
+				t.Fatalf("author filter: %v, %v", filtered, err)
+			}
+			names, err := db.ListAuthors(Filter{})
+			if err != nil || len(names) != 1 || names[0].Name != want {
+				t.Fatalf("author browse: %v, %v", names, err)
+			}
+			if err := db.Reimport([]string{libDir}, nil); err != nil {
+				t.Fatal(err)
+			}
+			got, err = db.Get(id)
+			if err != nil || got.Author != want {
+				t.Fatalf("author after scan = %q, want %q (err %v)", got.Author, want, err)
+			}
+		})
+	}
+}
+
 func TestApplyEnrichment_RecordsChaptarrSource(t *testing.T) {
 	libDir := t.TempDir()
 	writeTestEpub(t, filepath.Join(libDir, "b1.epub"), "Chaptarr Sourced Book", "Amy Zed")
