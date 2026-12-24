@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"github.com/sethwv/my-sideload-library/internal/chaptarr"
 	"github.com/sethwv/my-sideload-library/internal/config"
 	"github.com/sethwv/my-sideload-library/internal/connections"
+	"github.com/sethwv/my-sideload-library/internal/debugapi"
 	"github.com/sethwv/my-sideload-library/internal/hardcover"
 	"github.com/sethwv/my-sideload-library/internal/index"
 	"github.com/sethwv/my-sideload-library/internal/logging"
@@ -368,24 +370,57 @@ func main() {
 		// truncate legitimate downloads.
 	}
 
-	serveErr := make(chan error, 1)
+	serveErr := make(chan error, 2)
+	var debugSrv *http.Server
+	if cfg.DebugEnabled {
+		token, err := debugapi.NewToken()
+		if err != nil {
+			fatal(serverLog, "generate debug token", err)
+		}
+		listener, err := net.Listen("tcp", cfg.DebugAddr)
+		if err != nil {
+			fatal(serverLog, "listen for debug API", err)
+		}
+		debugSrv = &http.Server{
+			Handler: debugapi.Handler(token, debugapi.Config{
+				Version: buildVersion, BuildDate: buildDate, StartedAt: srv.StartedAt, Tasks: taskManager, DataDir: cfg.DataDir,
+				Index: db, Hardcover: hc, Chaptarr: ch,
+			}),
+			ReadHeaderTimeout: 5 * time.Second,
+			IdleTimeout:       60 * time.Second,
+		}
+		fmt.Fprintf(os.Stdout, "Debug API listening on %s; bearer token: %s\n", listener.Addr(), token)
+		go func() { serveErr <- debugSrv.Serve(listener) }()
+	}
 	go func() {
 		serverLog.Info("server starting", "port", cfg.Port, "library_roots", len(cfg.LibraryPaths))
 		serveErr <- httpSrv.ListenAndServe()
 	}()
 
+	var serverErr error
 	select {
 	case err := <-serveErr:
 		if err != nil && err != http.ErrServerClosed {
-			fatal(serverLog, "server error", err)
+			serverErr = err
 		}
 	case <-ctx.Done():
 		serverLog.Info("server shutting down")
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := httpSrv.Shutdown(shutdownCtx); err != nil {
-			serverLog.Error("shutdown error", "error", err)
+	}
+	stop()
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if debugSrv != nil {
+		if err := debugSrv.Shutdown(shutdownCtx); err != nil {
+			serverLog.Error("debug shutdown error", "error", err)
+			_ = debugSrv.Close()
 		}
+	}
+	if err := httpSrv.Shutdown(shutdownCtx); err != nil {
+		serverLog.Error("shutdown error", "error", err)
+		_ = httpSrv.Close()
+	}
+	if serverErr != nil {
+		fatal(serverLog, "server error", serverErr)
 	}
 }
 

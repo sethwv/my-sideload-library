@@ -78,7 +78,13 @@ func Open(path string) (*Store, error) {
 		started_at INTEGER,
 		finished_at INTEGER,
 		error_text TEXT NOT NULL DEFAULT ''
-	); CREATE INDEX IF NOT EXISTS idx_task_runs_queue ON task_runs(status, queued_at); CREATE INDEX IF NOT EXISTS idx_task_runs_task ON task_runs(task_key, id DESC)`); err != nil {
+	); CREATE INDEX IF NOT EXISTS idx_task_runs_queue ON task_runs(status, queued_at); CREATE INDEX IF NOT EXISTS idx_task_runs_task ON task_runs(task_key, id DESC);
+	CREATE TABLE IF NOT EXISTS sensitive_columns (
+		table_name TEXT NOT NULL,
+		column_name TEXT NOT NULL,
+		PRIMARY KEY (table_name, column_name)
+	);
+	INSERT OR IGNORE INTO sensitive_columns (table_name, column_name) VALUES ('task_runs', 'error_text')`); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("create task schema: %w", err)
 	}

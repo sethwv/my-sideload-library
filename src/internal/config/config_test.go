@@ -54,3 +54,28 @@ func TestLoad_InvalidLoggingConfiguration(t *testing.T) {
 		t.Fatal("Load succeeded with invalid LOG_HTTP")
 	}
 }
+
+func TestLoad_DebugConfiguration(t *testing.T) {
+	t.Setenv("DEBUG_ENABLED", "")
+	t.Setenv("DEBUG_ADDR", "")
+	cfg, err := Load()
+	if err != nil || cfg.DebugEnabled || cfg.DebugAddr != "127.0.0.1:8081" {
+		t.Fatalf("debug defaults = %+v, %v", cfg, err)
+	}
+	t.Setenv("DEBUG_ENABLED", "true")
+	t.Setenv("DEBUG_ADDR", "192.168.1.10:9090")
+	cfg, err = Load()
+	if err != nil || !cfg.DebugEnabled || cfg.DebugAddr != "192.168.1.10:9090" {
+		t.Fatalf("debug override = %+v, %v", cfg, err)
+	}
+	for _, addr := range []string{":8081", "localhost", "localhost:0", "localhost:99999"} {
+		t.Setenv("DEBUG_ADDR", addr)
+		if _, err := Load(); err == nil {
+			t.Errorf("Load accepted debug address %q", addr)
+		}
+	}
+	t.Setenv("DEBUG_ENABLED", "invalid")
+	if _, err := Load(); err == nil {
+		t.Fatal("Load accepted invalid DEBUG_ENABLED")
+	}
+}

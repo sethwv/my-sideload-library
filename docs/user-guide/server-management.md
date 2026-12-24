@@ -8,6 +8,8 @@ nav_order: 7
 
 Admins and Server Managers use **Admin** for server configuration and maintenance.
 
+For temporary read-only diagnostics, see the [Debug API](../../technical/debug-api/).
+
 ## Settings and SMTP
 
 **Setup** controls site name, Public URL, cover width, books per page, session lifetime, password reset, shelf limit, and KEPUB behavior. Database-backed values take precedence after first startup. Set Public URL to the external HTTPS address used in invitation and reset messages.

@@ -3,6 +3,7 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -23,6 +24,8 @@ type Config struct {
 	SessionTTL    time.Duration
 	LogLevel      string
 	LogHTTP       bool
+	DebugEnabled  bool
+	DebugAddr     string
 	// HardcoverToken is a one-time bootstrap value only: on first boot, if
 	// no integration_settings row exists yet, it seeds the DB-backed
 	// Hardcover token (see users.IntegrationSettings and the admin
@@ -48,6 +51,7 @@ func Load() (*Config, error) {
 		HardcoverToken: os.Getenv("HARDCOVER_API_TOKEN"),
 		PublicURL:      strings.TrimRight(os.Getenv("PUBLIC_URL"), "/"),
 		LogLevel:       getenv("LOG_LEVEL", "info"),
+		DebugAddr:      getenv("DEBUG_ADDR", "127.0.0.1:8081"),
 	}
 
 	var err error
@@ -62,6 +66,19 @@ func Load() (*Config, error) {
 	}
 	if c.LogHTTP, err = getenvBool("LOG_HTTP", false); err != nil {
 		return nil, err
+	}
+	if c.DebugEnabled, err = getenvBool("DEBUG_ENABLED", false); err != nil {
+		return nil, err
+	}
+	if c.DebugEnabled {
+		host, port, err := net.SplitHostPort(c.DebugAddr)
+		if err != nil || host == "" {
+			return nil, fmt.Errorf("invalid DEBUG_ADDR: expected an explicit host and port")
+		}
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 {
+			return nil, fmt.Errorf("invalid DEBUG_ADDR port")
+		}
 	}
 	if _, err = logging.ParseLevel(c.LogLevel); err != nil {
 		return nil, err
