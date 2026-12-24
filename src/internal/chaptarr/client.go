@@ -33,7 +33,9 @@ const DefaultCacheTTL = 12 * time.Hour
 
 const maxResponseBytes = 10 << 20
 const maxErrorResponseBytes = 4 << 10
-const catalogPageSize = 1000
+
+// Chaptarr validates pageSize against an upstream maximum of 500.
+const catalogPageSize = 500
 const catalogQuery = "includeUnmonitored=true&mediaType=ebook&downloaded=true"
 const catalogCacheVersion = "v2"
 

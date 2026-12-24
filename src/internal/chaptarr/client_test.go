@@ -2,11 +2,13 @@ package chaptarr
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -119,6 +121,99 @@ func TestListBooks_PaginatesCatalog(t *testing.T) {
 	}
 	if got, want := catalogQuery.Get("downloaded"), "true"; got != want {
 		t.Errorf("downloaded = %q, want %q", got, want)
+	}
+}
+
+func TestRefreshBooks_RespectsPageSizeAndPreservesCacheOnPageFailure(t *testing.T) {
+	const total = 1001
+	var offsets []int
+	failSecondPage := false
+	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		status, body := http.StatusOK, "[]"
+		switch r.URL.Path {
+		case "/api/v1/author":
+			body = `[{"id":1,"authorName":"Author"}]`
+		case "/api/v1/book/paged":
+			q := r.URL.Query()
+			offset, err := strconv.Atoi(q.Get("offset"))
+			if err != nil {
+				t.Fatalf("invalid offset: %v", err)
+			}
+			offsets = append(offsets, offset)
+			if q.Get("pageSize") != "500" || q.Get("includeUnmonitored") != "true" ||
+				q.Get("mediaType") != "ebook" || q.Get("downloaded") != "true" {
+				status, body = http.StatusBadRequest, `{"errors":{"pageSize":["The field pageSize must be between 1 and 500."]}}`
+				break
+			}
+			if failSecondPage && offset == 500 {
+				status, body = http.StatusBadGateway, `{"error":"page unavailable"}`
+				break
+			}
+			end := min(offset+500, total)
+			records := make([]map[string]any, 0, end-offset)
+			for id := offset + 1; id <= end; id++ {
+				records = append(records, map[string]any{"id": id, "title": fmt.Sprintf("Book %d", id), "authorId": 1, "hasFiles": true})
+			}
+			encoded, err := json.Marshal(map[string]any{"records": records, "totalCount": total})
+			if err != nil {
+				t.Fatal(err)
+			}
+			body = string(encoded)
+		case "/api/v1/bookfile":
+			files := make([]map[string]any, 0, total)
+			for id := 1; id <= total; id++ {
+				files = append(files, map[string]any{"bookId": id, "path": fmt.Sprintf("/library/%d.epub", id)})
+			}
+			encoded, err := json.Marshal(files)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body = string(encoded)
+		default:
+			t.Fatalf("unexpected path %q", r.URL.Path)
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})
+	store := &memoryCacheStore{}
+	c := NewWithTransport(true, "http://chaptarr.test", "test-key", transport)
+	if err := c.SetCacheStore(store); err != nil {
+		t.Fatal(err)
+	}
+	books, err := c.RefreshBooks(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(offsets); got != "[0 500 1000]" {
+		t.Fatalf("page offsets = %s, want [0 500 1000]", got)
+	}
+	if len(books) != total {
+		t.Fatalf("refreshed %d books, want %d", len(books), total)
+	}
+	for i, book := range books {
+		if book.ID != i+1 || len(book.Paths) != 1 || book.Paths[0] != fmt.Sprintf("/library/%d.epub", i+1) {
+			t.Fatalf("book %d = %+v", i+1, book)
+		}
+	}
+	before, beforeAt := c.CachedBooks()
+	failSecondPage = true
+	offsets = nil
+	if _, err := c.RefreshBooks(context.Background()); err == nil {
+		t.Fatal("expected later-page error")
+	}
+	if got := fmt.Sprint(offsets); got != "[0 500]" {
+		t.Fatalf("failed refresh offsets = %s, want [0 500]", got)
+	}
+	after, afterAt := c.CachedBooks()
+	if len(after) != len(before) || !afterAt.Equal(beforeAt) {
+		t.Fatal("failed later page replaced the in-memory cache")
+	}
+	restarted := NewWithTransport(true, "http://chaptarr.test", "test-key", transport)
+	if err := restarted.SetCacheStore(store); err != nil {
+		t.Fatal(err)
+	}
+	restored, restoredAt := restarted.CachedBooks()
+	if len(restored) != total || !restoredAt.Equal(beforeAt) {
+		t.Fatal("failed later page replaced the persistent cache")
 	}
 }
 
