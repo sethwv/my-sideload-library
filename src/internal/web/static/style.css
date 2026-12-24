@@ -596,17 +596,12 @@ label { display: block; margin: 0.6em 0; }
 }
 .modal-title-action:hover, .modal-title-action:focus { color: #444; outline: none; text-decoration: none; }
 .modal-back-button { position: absolute; top: 1.5em; left: 1.5em; padding: 0.35em 0.5em; }
-/* Manage-user modal: role/email/password are three separate <form>s (each
-   posts to a different endpoint) but read as one flat settings sheet, not
-   three boxed tables: plain stacked label+input, no borders, grouped
-   under .modal-section-label headings. Delete sits below a divider since
-   it's the one destructive action here. */
+/* User management controls are grouped under modal section headings. */
 .modal-field-form { margin: 0 0 1.2em; }
 .permission-form { margin: 0 0 1.2em; }
 .permission-form table { width: 100%; border-collapse: collapse; margin-bottom: 0.6em; }
 .permission-form th, .permission-form td { padding: 0.45em 0.35em; border-bottom: 1px solid #ddd; text-align: left; vertical-align: middle; }
 .permission-form th { color: #444; font-size: 0.85em; font-weight: 600; }
-.permission-form td:nth-child(2) { color: #444; font-size: 0.9em; }
 .permission-form select { width: 100%; padding: 0.45em; }
 .account-shelves { width: 100%; border-top: 1px solid #ddd; border-collapse: collapse; table-layout: fixed; }
 .account-shelf-create { margin-bottom: 0.5em; }

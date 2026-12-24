@@ -31,6 +31,32 @@ func TestRenderIncludesBuildVersion(t *testing.T) {
 	}
 }
 
+func TestManageUserPermissionLabels(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	render(recorder, "admin_users.html", map[string]any{
+		"Title": "Users", "SiteName": "Test", "IsAdmin": true,
+		"Users": []users.User{{
+			ID: 1, Username: "reader", Role: users.RoleMember, Enabled: true,
+			Permissions: []users.PermissionState{
+				{Permission: users.PermissionOwnShelves, Label: "Own shelves", Default: true},
+				{Permission: users.PermissionManageServer, Label: "Manage server", Override: "grant"},
+			},
+		}},
+	})
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", recorder.Code, recorder.Body.String())
+	}
+	body := recorder.Body.String()
+	for _, text := range []string{">Account</div>", ">Permissions</div>", ">Security</div>", "Role default: Allowed", "Role default: Denied", `value="grant" selected>Always allow`} {
+		if !strings.Contains(body, text) {
+			t.Errorf("missing %q in user modal", text)
+		}
+	}
+	if strings.Contains(body, "Use role") {
+		t.Error("user modal still contains unclear role wording")
+	}
+}
+
 func TestShortAuthorName(t *testing.T) {
 	for _, test := range []struct {
 		name string

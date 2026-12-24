@@ -31,10 +31,20 @@
   <div class="modal-box modal-box-wide">
     <h3>{{.Username}}</h3>
 
-    <div class="modal-section-label">Role</div>
+    <div class="modal-section-label">Account</div>
+    <p class="muted">Status: {{if .Enabled}}Enabled{{else}}Disabled{{end}}</p>
+    <form method="POST" action="/admin/users/{{.ID}}/email" class="modal-field-form">
+      {{template "csrf_field" $}}
+      <label for="user-email-{{.ID}}">Email</label>
+      <input id="user-email-{{.ID}}" type="email" name="email" value="{{.Email}}" placeholder="user@example.com">
+      <button type="submit">Save email</button>
+    </form>
+
+    <div class="modal-section-label">Permissions</div>
     <form method="POST" action="/admin/users/{{.ID}}/role" class="modal-field-form">
       {{template "csrf_field" $}}
-      <select name="role">
+      <label for="user-role-{{.ID}}">Role</label>
+      <select id="user-role-{{.ID}}" name="role">
         <option value="admin" {{if eq .Role "admin"}}selected{{end}}>Admin</option>
         <option value="user_manager" {{if eq .Role "user_manager"}}selected{{end}}>User Manager</option>
         <option value="server_manager" {{if eq .Role "server_manager"}}selected{{end}}>Server Manager</option>
@@ -44,20 +54,19 @@
     </form>
 
     {{if $.IsAdmin}}
-    <div class="modal-section-label">Permissions</div>
+    <p class="muted">The role sets the default access for each permission. You can allow or deny individual permissions instead. Changes to the role and individual permissions are saved separately.</p>
     <form method="POST" action="/admin/users/{{$user.ID}}/permissions" class="permission-form">
       {{template "csrf_field" $}}
       <table>
-        <tr><th>Permission</th><th>Role</th><th>Access</th></tr>
+        <tr><th>Permission</th><th>Access</th></tr>
         {{range .Permissions}}
         <tr>
           <td>{{.Label}}</td>
-          <td>{{if .Default}}Allowed{{else}}None{{end}}</td>
           <td>
             <select name="permission_{{.Permission}}" aria-label="{{.Label}} access">
-              <option value="default" {{if eq .Override ""}}selected{{end}}>Use role</option>
-              <option value="grant" {{if eq .Override "grant"}}selected{{end}}>Allow</option>
-              <option value="revoke" {{if eq .Override "revoke"}}selected{{end}}>Deny</option>
+              <option value="default" {{if eq .Override ""}}selected{{end}}>Role default: {{if .Default}}Allowed{{else}}Denied{{end}}</option>
+              <option value="grant" {{if eq .Override "grant"}}selected{{end}}>Always allow</option>
+              <option value="revoke" {{if eq .Override "revoke"}}selected{{end}}>Always deny</option>
             </select>
           </td>
         </tr>
@@ -67,14 +76,7 @@
     </form>
     {{end}}
 
-    <div class="modal-section-label">Email</div>
-    <form method="POST" action="/admin/users/{{.ID}}/email" class="modal-field-form">
-      {{template "csrf_field" $}}
-      <input type="email" name="email" value="{{.Email}}" placeholder="user@example.com">
-      <button type="submit">Save email</button>
-    </form>
-
-    <div class="modal-section-label">Password</div>
+    <div class="modal-section-label">Security</div>
     {{if .InvitePending}}
     <form method="POST" action="/admin/users/{{.ID}}/invite/resend" class="modal-field-form">
       {{template "csrf_field" $}}
@@ -84,7 +86,8 @@
     {{else}}
     <form method="POST" action="/admin/users/{{.ID}}/reset-password" class="modal-field-form">
       {{template "csrf_field" $}}
-      <input type="password" name="password" placeholder="new password" required>
+      <label for="user-password-{{.ID}}">New password</label>
+      <input id="user-password-{{.ID}}" type="password" name="password" placeholder="New password" required>
       <button type="submit">Reset password</button>
     </form>
     {{end}}
