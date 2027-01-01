@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -211,7 +212,7 @@ func TestNewColumnsAndExclusions(t *testing.T) {
 
 func TestSnapshotsDuringWALWrites(t *testing.T) {
 	dir := fixture(t)
-	db, err := sql.Open("sqlite", filepath.Join(dir, "users.db"))
+	db, err := sql.Open("sqlite", filepath.Join(dir, "users.db")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,6 +230,11 @@ func TestSnapshotsDuringWALWrites(t *testing.T) {
 		}
 		done <- nil
 	}()
+	defer func() {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
 	for i := 0; i < 5; i++ {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		result, err := query(ctx, dir, queryRequest{Database: "users", SQL: "SELECT username FROM users"})
@@ -237,8 +243,45 @@ func TestSnapshotsDuringWALWrites(t *testing.T) {
 			t.Fatalf("snapshot during writes: %+v %v", result, err)
 		}
 	}
-	if err := <-done; err != nil {
+}
+
+func TestSnapshotRetriesRespectCancellation(t *testing.T) {
+	dir := fixture(t)
+	path := filepath.Join(dir, "users.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
 		t.Fatal(err)
+	}
+	defer db.Close()
+	conn, err := db.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(context.Background(), "BEGIN EXCLUSIVE"); err != nil {
+		t.Fatal(err)
+	}
+	defer conn.ExecContext(context.Background(), "ROLLBACK")
+
+	// This lock forces the same primary BUSY result as WAL recovery, without
+	// relying on the scheduler to overlap a write with snapshot initialization.
+	if _, err := snapshotOnce(context.Background(), path); err == nil {
+		t.Fatal("snapshot unexpectedly succeeded while exclusively locked")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := snapshot(ctx, path); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("snapshot under contention = %v, want context deadline", err)
+	}
+	if time.Since(start) > time.Second {
+		t.Fatal("snapshot did not respect cancellation promptly")
+	}
+	if _, err := conn.ExecContext(context.Background(), "ROLLBACK"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := snapshot(context.Background(), path); err != nil {
+		t.Fatalf("snapshot after releasing lock: %v", err)
 	}
 }
 

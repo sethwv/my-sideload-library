@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"time"
 
 	sqlite "github.com/ncruces/go-sqlite3"
 	"github.com/ncruces/go-sqlite3/ext/serdes"
@@ -120,6 +121,38 @@ func schema(db *sqlite.Conn) (map[string][]string, error) {
 // in-memory backup. Opening live WAL files through a second SQLite VFS can
 // conflict with the app's locks, so the authorizer runs only on this snapshot.
 func snapshot(ctx context.Context, path string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		data, err := snapshotOnce(ctx, path)
+		if err == nil {
+			return data, nil
+		}
+		var sqliteErr *modernc.Error
+		if !errors.As(err, &sqliteErr) {
+			return nil, err
+		}
+		// Extended codes such as SQLITE_BUSY_RECOVERY retain the primary
+		// result code in the low byte. Retry a fresh snapshot after releasing
+		// all backup resources, including locks held during WAL recovery.
+		code := sqliteErr.Code() & 0xff
+		if code != int(sqlite.BUSY) && code != int(sqlite.LOCKED) {
+			return nil, err
+		}
+		timer := time.NewTimer(10 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
+func snapshotOnce(ctx context.Context, path string) ([]byte, error) {
 	uri := (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}).String()
 	db, err := sql.Open("sqlite", uri)
 	if err != nil {
