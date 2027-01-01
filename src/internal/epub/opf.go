@@ -184,7 +184,7 @@ func buildMetadata(pkg *opfPackage) Metadata {
 		m.Publisher = strings.TrimSpace(pkg.Metadata.Publisher[0])
 	}
 	if len(pkg.Metadata.Date) > 0 {
-		m.PublishedDate = strings.TrimSpace(pkg.Metadata.Date[0])
+		m.PublishedDate = NormalizePublicationDate(pkg.Metadata.Date[0])
 	}
 	if len(pkg.Metadata.Description) > 0 {
 		m.Description = strings.TrimSpace(pkg.Metadata.Description[0])
@@ -224,6 +224,17 @@ func sortTitleFor(title string) string {
 		}
 	}
 	return lower
+}
+
+// SortTitle returns the same article-stripped key for scanned and enriched titles.
+func SortTitle(title string) string {
+	return sortTitleFor(title)
+}
+
+// AuthorKey equates punctuation/spacing differences in initials, not different
+// full names, surnames, translations, or collaborators.
+func AuthorKey(name string) string {
+	return strings.ToLower(strings.Join(strings.Fields(strings.ReplaceAll(NormalizeAuthorName(name), ".", " ")), " "))
 }
 
 // authorSplitRE splits a single dc:creator string on the separators a

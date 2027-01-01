@@ -96,11 +96,27 @@ func (w *Watcher) handleEvent(event fsnotify.Event) {
 	// New directories need to be watched too, so files added inside them are seen.
 	if event.Has(fsnotify.Create) {
 		if info, err := os.Stat(event.Name); err == nil && info.IsDir() {
-			if err := w.fsw.Add(event.Name); err != nil {
-				logger.Error("watch: failed to watch new dir")
-			}
+			_ = filepath.WalkDir(event.Name, func(path string, entry fs.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				if entry.IsDir() {
+					return w.fsw.Add(path)
+				}
+				return nil
+			})
+			w.scheduleRescan()
 			return
 		}
+	}
+
+	// A directory rename/removal does not have an EPUB extension. A complete
+	// scan also discovers the destination before pruning the old location.
+	if event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename) {
+		if _, ok := w.rootFor(event.Name); ok {
+			w.scheduleRescan()
+		}
+		return
 	}
 
 	if !strings.EqualFold(filepath.Ext(event.Name), ".epub") {
@@ -118,16 +134,18 @@ func (w *Watcher) handleEvent(event fsnotify.Event) {
 	}
 
 	w.debounced(root+"\x00"+rel, func() {
-		if event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename) {
-			if err := w.db.DeleteByPath(root, rel); err != nil {
-				logger.Error("watch: delete")
-			}
-			return
-		}
 		if err := w.db.UpsertPath(root, rel, w.saver); err != nil {
 			// File may have been removed between the event firing and this running
 			// (e.g. a rename shows up as create+delete); treat as non-fatal.
 			logger.Error("watch: upsert")
+		}
+	})
+}
+
+func (w *Watcher) scheduleRescan() {
+	w.debounced("library-rescan", func() {
+		if err := w.db.Scan(w.libraryRoots, w.saver); err != nil {
+			logger.Error("watch: rescan failed")
 		}
 	})
 }

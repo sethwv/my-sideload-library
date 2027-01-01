@@ -30,8 +30,9 @@ const (
 const (
 	effectiveSeries        = `COALESCE(be.series, b.series)`
 	effectiveSeriesIndex   = `COALESCE(be.series_index, b.series_index)`
-	effectivePublishedDate = `COALESCE(be.published_date, b.published_date)`
+	effectivePublishedDate = `CASE WHEN be.source = 'manual' AND be.published_date IS NOT NULL THEN be.published_date ELSE COALESCE(library_publication_date(be.published_date), library_publication_date(b.published_date)) END`
 	effectiveTitle         = `COALESCE(be.title, b.title)`
+	effectiveSortTitle     = `library_sort_title(` + effectiveTitle + `)`
 	effectiveAuthor        = `CASE WHEN COALESCE(be.author_from_title_repair, 0) = 1 OR LOWER(TRIM(COALESCE(b.author, ''))) IN ('', 'unknown') THEN COALESCE(be.author, b.author) ELSE b.author END`
 	effectiveSortAuthor    = `CASE WHEN COALESCE(be.author_from_title_repair, 0) = 1 OR LOWER(TRIM(COALESCE(b.author, ''))) IN ('', 'unknown') THEN COALESCE(be.sort_author, b.sort_author) ELSE b.sort_author END`
 	effectiveDescription   = `COALESCE(be.description, b.description)`
@@ -39,14 +40,14 @@ const (
 )
 
 var sortColumns = map[SortKey]string{
-	SortTitle:    "b.sort_title",
+	SortTitle:    effectiveSortTitle,
 	SortAuthor:   effectiveSortAuthor,
 	SortAdded:    "b.added_at",
 	SortSeries:   effectiveSeries + ", " + effectiveSeriesIndex,
 	SortReleased: effectivePublishedDate,
 }
 
-const bookColumns = `b.id, b.library_root, b.file_path, b.file_size, b.file_mtime, ` + effectiveTitle + `, b.sort_title, ` + effectiveAuthor + `, ` + effectiveSortAuthor + `,
+const bookColumns = `b.id, b.library_root, b.file_path, b.file_size, b.file_mtime, ` + effectiveTitle + `, ` + effectiveSortTitle + `, ` + effectiveAuthor + `, ` + effectiveSortAuthor + `,
 	` + effectiveSeries + `, ` + effectiveSeriesIndex + `, ` + effectiveDescription + `, b.language, ` + effectivePublisher + `, ` + effectivePublishedDate + `, b.identifier,
 	b.cover_path, b.has_cover, b.added_at, b.updated_at, b.parse_error,
 	be.genres, be.pages, be.isbn, be.rating`
@@ -123,18 +124,10 @@ func buildWhereClause(f Filter) (string, []any) {
 		args = append(args, term, term, term)
 	}
 	if f.Author != "" {
-		// A book's author column can hold multiple people joined by " & "
-		// (see epub.CleanAuthorNames, which guarantees that joiner for
-		// anything scanned after this feature shipped) — match f.Author as
-		// either the whole column or one of its " & "-delimited components,
-		// not just an exact whole-string match, so following a link for one
-		// co-author on a multi-author book finds it. Legacy books indexed
-		// before this feature (a different joiner, or un-normalized name
-		// order) need a "Force full reimport" to pick this up, same as any
-		// other EPUB-parsing fix in this codebase.
-		esc := escapeLike(f.Author)
-		conds = append(conds, fmt.Sprintf(`(%[1]s = ? OR %[1]s LIKE ? ESCAPE '\' OR %[1]s LIKE ? ESCAPE '\' OR %[1]s LIKE ? ESCAPE '\')`, effectiveAuthor))
-		args = append(args, f.Author, esc+" & %", "% & "+esc, "% & "+esc+" & %")
+		// Use the same individual-author identity as ListAuthors, including
+		// initial punctuation and legacy multi-author separators.
+		conds = append(conds, `library_has_author(`+effectiveAuthor+`, ?)`)
+		args = append(args, f.Author)
 	}
 	if f.Series != "" {
 		conds = append(conds, fmt.Sprintf(`%s = ?`, effectiveSeries))
@@ -210,10 +203,15 @@ func (d *DB) ListAuthors(f Filter) ([]NameCount, error) {
 		if err := rows.Scan(&rawAuthor, &n); err != nil {
 			return nil, err
 		}
+		seen := make(map[string]bool)
 		for _, name := range epub.CleanAuthorNames([]string{rawAuthor}) {
-			key := strings.ToLower(name)
+			key := epub.AuthorKey(name)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
 			counts[key] += n
-			if _, ok := display[key]; !ok {
+			if current, ok := display[key]; !ok || name < current {
 				display[key] = name
 			}
 		}

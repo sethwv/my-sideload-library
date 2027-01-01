@@ -31,6 +31,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Preserved shelf memberships and connected-book links across library moves, archived orphaned records before recovery, and stopped incomplete scans from pruning the index.
+- Rejected unrelated Hardcover results when EPUB authors are missing, including incorrectly matched multi-book sets, and rechecked previously rejected matches without overwriting Chaptarr or manual metadata.
+- Sorted books by their displayed enriched titles, normalized placeholder publication dates, and grouped author initial variants consistently across browsing and filters.
+- Restricted automatic duplicate consolidation to corroborated identities instead of shared provider-default ISBNs.
 - Restored Kobo quick shelf controls and shelf-selection icons, and prevented background search fields from receiving focus while a modal is open.
 - Allowed session cookies over HTTP for trusted LAN deployments.
 - Displayed background task failures in the administrator task list.

@@ -71,7 +71,7 @@ type sqlExecer interface {
 const needsEnrichmentWhere = `(COALESCE(be.status, '') = '' OR (be.status = 'error' AND be.next_retry_at <= strftime('%s','now')))
 	AND (
 		COALESCE(be.series, b.series) IS NULL OR COALESCE(be.series, b.series) = ''
-		OR COALESCE(be.published_date, b.published_date) IS NULL OR COALESCE(be.published_date, b.published_date) = ''
+		OR (` + effectivePublishedDate + `) IS NULL OR (` + effectivePublishedDate + `) = ''
 		OR COALESCE(be.description, b.description) IS NULL OR COALESCE(be.description, b.description) = ''
 		OR be.genres IS NULL OR be.genres = ''
 		OR COALESCE(be.publisher, b.publisher) IS NULL OR COALESCE(be.publisher, b.publisher) = ''
@@ -182,12 +182,13 @@ func (d *DB) SetEnrichmentStatus(bookID int64, status string) error {
 // attempt. The delay is capped so transient provider outages eventually heal.
 func (d *DB) SetEnrichmentRetry(bookID int64) error {
 	_, err := d.sql.Exec(`INSERT INTO book_enrichment (book_id, status, retry_count, next_retry_at, updated_at)
-		VALUES (?, 'error', 1, strftime('%s','now') + 60, strftime('%s','now'))
+		SELECT ?, 'error', 1, strftime('%s','now') + 60, strftime('%s','now')
+		WHERE EXISTS (SELECT 1 FROM books WHERE id = ?)
 		ON CONFLICT(book_id) DO UPDATE SET
 			status = 'error',
 			retry_count = book_enrichment.retry_count + 1,
 			next_retry_at = strftime('%s','now') + MIN(3600, 60 * (1 << MIN(6, book_enrichment.retry_count))),
-			updated_at = excluded.updated_at`, bookID)
+			updated_at = excluded.updated_at`, bookID, bookID)
 	return err
 }
 
@@ -208,7 +209,13 @@ func (d *DB) SetHardcoverStatus(bookID int64, status string) error {
 // SetHardcoverID records the canonical Hardcover book ID after a confident
 // provider match so account shelf sync can resolve the exact same work.
 func (d *DB) SetHardcoverID(bookID int64, hardcoverID string) error {
-	_, err := d.sql.Exec(`INSERT INTO book_enrichment (book_id, hardcover_id, updated_at) VALUES (?, ?, ?) ON CONFLICT(book_id) DO UPDATE SET hardcover_id = excluded.hardcover_id, updated_at = excluded.updated_at`, bookID, strings.TrimSpace(hardcoverID), time.Now().Unix())
+	_, err := d.sql.Exec(`INSERT INTO book_enrichment (book_id, hardcover_id, updated_at)
+		SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM books WHERE id = ?)
+		ON CONFLICT(book_id) DO UPDATE SET
+			hardcover_verified = CASE WHEN hardcover_id = excluded.hardcover_id THEN hardcover_verified ELSE 0 END,
+			hardcover_check_after = CASE WHEN hardcover_id = excluded.hardcover_id THEN hardcover_check_after ELSE 0 END,
+			hardcover_check_attempts = CASE WHEN hardcover_id = excluded.hardcover_id THEN hardcover_check_attempts ELSE 0 END,
+			hardcover_id = excluded.hardcover_id, updated_at = excluded.updated_at`, bookID, strings.TrimSpace(hardcoverID), time.Now().Unix(), bookID)
 	return err
 }
 
@@ -219,8 +226,9 @@ func setProviderStatus(exec sqlExecer, column string, bookID int64, status strin
 		return fmt.Errorf("invalid enrichment status column %q", column)
 	}
 	_, err := exec.Exec(fmt.Sprintf(`
-		INSERT INTO book_enrichment (book_id, %s, updated_at) VALUES (?, ?, strftime('%%s','now'))
-		ON CONFLICT(book_id) DO UPDATE SET %s = excluded.%s, updated_at = excluded.updated_at`, column, column, column), bookID, status)
+		INSERT INTO book_enrichment (book_id, %s, updated_at)
+		SELECT ?, ?, strftime('%%s','now') WHERE EXISTS (SELECT 1 FROM books WHERE id = ?)
+		ON CONFLICT(book_id) DO UPDATE SET %s = excluded.%s, updated_at = excluded.updated_at`, column, column, column), bookID, status, bookID)
 	return err
 }
 
@@ -359,6 +367,13 @@ func descriptionIsPlaceholder(cur, title string) bool {
 // SourceChaptarr — whichever integration produced hc).
 func (d *DB) ApplyEnrichment(bookID int64, patch MetadataPatch, source string) error {
 	return d.withTx(func(tx *sql.Tx) error {
+		var existingSource string
+		if err := tx.QueryRow(`SELECT COALESCE((SELECT source FROM book_enrichment WHERE book_id = ?), '')`, bookID).Scan(&existingSource); err != nil {
+			return err
+		}
+		if existingSource == SourceManual {
+			return nil
+		}
 		cur, err := currentEnrichmentMerged(tx, bookID)
 		if err != nil {
 			return err
@@ -435,8 +450,9 @@ func mergeProviderMetadata(cur, patch MetadataPatch) MetadataPatch {
 	if patch.Series != "" && (cur.Series == "" || !strings.EqualFold(cur.Series, patch.Series)) {
 		final.Series, final.SeriesIndex = patch.Series, patch.SeriesIndex
 	}
-	if cur.PublishedDate == "" {
-		final.PublishedDate = patch.PublishedDate
+	final.PublishedDate = epub.NormalizePublicationDate(cur.PublishedDate)
+	if final.PublishedDate == "" {
+		final.PublishedDate = epub.NormalizePublicationDate(patch.PublishedDate)
 	}
 	if patch.Description != "" && descriptionIsPlaceholder(cur.Description, final.Title) {
 		final.Description = patch.Description
@@ -531,8 +547,15 @@ func (d *DB) RetryEnrichmentStatus(status string) error {
 	if status != "no_match" && status != "error" {
 		return fmt.Errorf("invalid enrichment status %q", status)
 	}
-	_, err := d.sql.Exec(`UPDATE book_enrichment SET status = '', retry_count = 0, next_retry_at = 0, updated_at = strftime('%s','now') WHERE status = ?`, status)
-	return err
+	return d.withTx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`UPDATE book_enrichment SET status = '', retry_count = 0, next_retry_at = 0,
+			updated_at = strftime('%s','now') WHERE status = ? AND source != 'manual'`, status); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`UPDATE book_enrichment SET hardcover_check_after = 0, hardcover_check_attempts = 0,
+			hardcover_verified = 0 WHERE hardcover_status = ? AND source IN ('chaptarr', 'hardcover')`, status)
+		return err
+	})
 }
 
 func nullIfEmpty(s string) any {

@@ -56,6 +56,9 @@ func TestCurrentApplicationSchemas(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer indexDB.Close()
+	if _, err := query(context.Background(), dir, queryRequest{Database: "index", SQL: "SELECT record_json FROM library_recovery"}); err == nil {
+		t.Fatal("recovery archive exposed through diagnostics")
+	}
 	userDB, err := users.Open(filepath.Join(dir, "users.db"))
 	if err != nil {
 		t.Fatal(err)

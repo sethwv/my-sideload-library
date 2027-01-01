@@ -136,10 +136,10 @@ func TestBestConfidentMatch_AcceptsCloseSubtitleVariant(t *testing.T) {
 	}
 }
 
-func TestBestConfidentMatch_BlankKnownTitleSkipsTitleCheck(t *testing.T) {
+func TestBestConfidentMatch_RejectsBlankKnownTitle(t *testing.T) {
 	matches := []Match{{Title: "Anything At All", Authors: []string{"Brandon Sanderson"}}}
-	if _, ok := BestConfidentMatch(matches, "", "Brandon Sanderson"); !ok {
-		t.Error("expected a blank known title to skip the title-similarity check entirely")
+	if _, ok := BestConfidentMatch(matches, "", "Brandon Sanderson"); ok {
+		t.Error("a missing title is not evidence for an automatic match")
 	}
 }
 

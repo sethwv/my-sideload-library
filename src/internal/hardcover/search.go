@@ -3,8 +3,10 @@ package hardcover
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // Match is the metadata Hardcover has for a book, normalized down to the
@@ -72,7 +74,7 @@ type searchResponse struct {
 // ISBN/ASIN shape, since Hardcover's index treats it as free text rather
 // than a dedicated lookup field.
 func (c *Client) Search(ctx context.Context, title, author, identifier string) ([]Match, error) {
-	q := strings.TrimSpace(title + " " + author)
+	q := strings.TrimSpace(CleanTitle(title) + " " + author)
 	if looksLikeISBNOrASIN(identifier) {
 		q = strings.TrimSpace(q + " " + identifier)
 	}
@@ -377,8 +379,10 @@ func looksLikeISBNOrASIN(s string) bool {
 // available among the candidates.
 var bundleKeywords = []string{
 	"box set", "boxed set", "boxset", "bundle", "omnibus",
-	"collection", "trilogy", "complete series", "books 1-",
+	"collection", "trilogy", "complete series", "books 1-", "editions set",
 }
+
+var numberedBundleRE = regexp.MustCompile(`(?i)\b[2-9][0-9]*[ -]+books?\b`)
 
 func looksLikeBundle(title string) bool {
 	t := strings.ToLower(title)
@@ -387,7 +391,7 @@ func looksLikeBundle(title string) bool {
 			return true
 		}
 	}
-	return false
+	return numberedBundleRE.MatchString(title)
 }
 
 // spinoffKeywords flag titles that are almost certainly a tie-in product
@@ -421,15 +425,39 @@ func looksLikeSpinoff(title string) bool {
 // a real string-distance library.
 func titleTokens(title string) []string {
 	fields := strings.FieldsFunc(strings.ToLower(title), func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	})
 	tokens := make([]string, 0, len(fields))
 	for _, f := range fields {
-		if len(f) > 2 {
+		if len(f) > 2 && f != "the" && f != "and" && f != "for" {
 			tokens = append(tokens, f)
 		}
 	}
+	if len(tokens) == 0 {
+		return fields
+	}
 	return tokens
+}
+
+var (
+	documentPrefixRE = regexp.MustCompile(`(?i)^microsoft\s+word\s*[-:]\s*`)
+	documentSuffixRE = regexp.MustCompile(`(?i)\.(?:epub|docx?|pdf|mobi|azw3)$`)
+	seriesSuffixRE   = regexp.MustCompile(`(?i)\s*\([^()]*(?:\bbook\s+[0-9]+|\bseries\b|#[0-9]+)[^()]*\)\s*$`)
+	seriesSubtitleRE = regexp.MustCompile(`(?i):\s*[^:]*\bbook\s+[0-9]+\s*$`)
+	bylineSuffixRE   = regexp.MustCompile(`(?i),\s+by\s+.+$`)
+)
+
+// CleanTitle removes recognizable exporter noise and series-only suffixes,
+// leaving meaningful subtitles and ordinary parenthetical title text intact.
+func CleanTitle(title string) string {
+	title = documentPrefixRE.ReplaceAllString(strings.TrimSpace(title), "")
+	for documentSuffixRE.MatchString(title) {
+		title = documentSuffixRE.ReplaceAllString(title, "")
+	}
+	title = bylineSuffixRE.ReplaceAllString(title, "")
+	title = seriesSuffixRE.ReplaceAllString(title, "")
+	title = seriesSubtitleRE.ReplaceAllString(title, "")
+	return strings.Join(strings.Fields(strings.ReplaceAll(title, "_", " ")), " ")
 }
 
 // minTitleOverlapRatio is how much of knownTitle's tokens a candidate must
@@ -449,19 +477,19 @@ func titleTokens(title string) []string {
 const minTitleOverlapRatio = 0.5
 
 // titleImplausible reports whether candidateTitle is too dissimilar from
-// knownTitle to plausibly be the same book. A blank knownTitle (nothing to
-// compare against) never rejects.
+// knownTitle to plausibly be the same book. With no meaningful known title,
+// there is not enough evidence to authorize an automatic match.
 func titleImplausible(candidateTitle, knownTitle string) bool {
-	knownTitle = strings.TrimSpace(knownTitle)
+	knownTitle = CleanTitle(knownTitle)
 	if knownTitle == "" {
-		return false
+		return true
 	}
 	known := titleTokens(knownTitle)
 	if len(known) == 0 {
-		return false
+		return true
 	}
 	candidateSet := make(map[string]bool)
-	for _, t := range titleTokens(candidateTitle) {
+	for _, t := range titleTokens(CleanTitle(candidateTitle)) {
 		candidateSet[t] = true
 	}
 	shared := 0
@@ -535,16 +563,17 @@ func splitNameTokens(name string) []string {
 // write this function exists to prevent, so there is deliberately no
 // "better than nothing" bundle fallback here: if every author-plausible,
 // title-plausible candidate is a bundle, that's treated the same as no
-// candidate at all. If knownAuthor is blank, the top result is accepted
-// without any check. Returns ok=false if there's no result or no candidate
+// candidate at all. Missing authors still require title and product checks.
+// Returns ok=false if there's no result or no candidate
 // survives filtering, meaning auto-fill should leave the book alone rather
 // than risk attaching the wrong book's data.
 func BestConfidentMatch(matches []Match, knownTitle, knownAuthor string) (Match, bool) {
 	if len(matches) == 0 {
 		return Match{}, false
 	}
-	if knownAuthor == "" {
-		return matches[0], true
+	knownAuthor = strings.TrimSpace(knownAuthor)
+	if strings.EqualFold(knownAuthor, "unknown") {
+		knownAuthor = ""
 	}
 
 	for i := range matches {
@@ -552,13 +581,13 @@ func BestConfidentMatch(matches []Match, knownTitle, knownAuthor string) (Match,
 		if !authorPlausiblyMatches(m.Authors, knownAuthor) {
 			continue
 		}
-		if looksLikeSpinoff(m.Title) {
+		if looksLikeSpinoff(m.Title) && !strings.EqualFold(CleanTitle(m.Title), CleanTitle(knownTitle)) {
 			continue
 		}
 		if titleImplausible(m.Title, knownTitle) {
 			continue
 		}
-		if looksLikeBundle(m.Title) {
+		if looksLikeBundle(m.Title) && !strings.EqualFold(CleanTitle(m.Title), CleanTitle(knownTitle)) {
 			continue
 		}
 		return *m, true

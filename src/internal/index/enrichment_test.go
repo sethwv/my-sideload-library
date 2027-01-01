@@ -591,7 +591,7 @@ func TestApplyEnrichment_DescriptionReplacedWhenPlaceholder(t *testing.T) {
 	}
 	id := books[0].ID
 
-	if err := db.SaveMetadata(id, MetadataPatch{Description: "Too short"}); err != nil {
+	if err := db.ApplyEnrichment(id, MetadataPatch{Description: "Too short"}, SourceHardcover); err != nil {
 		t.Fatal(err)
 	}
 

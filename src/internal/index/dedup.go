@@ -92,8 +92,7 @@ func (d *DB) pickCanonical(idA, idB int64, libraryRoots []string) (keepID, dropI
 
 // MergeBooks folds dropID into keepID: moves book_locations and shelf_books
 // rows, adds dropID's own canonical file as a new location under keepID,
-// and deletes the dropID books row (book_enrichment cascades via its own
-// FOREIGN KEY ... ON DELETE CASCADE). keepID's own book_enrichment/cover/
+// and deletes the dropID books row and its enrichment. keepID's book_enrichment/cover/
 // metadata are left untouched -- the surviving book wins on conflicting
 // fields.
 func (d *DB) MergeBooks(keepID, dropID int64) error {
@@ -110,6 +109,15 @@ func (d *DB) MergeBooks(keepID, dropID int64) error {
 			return nil // already merged away by an earlier pass
 		}
 		if err != nil {
+			return err
+		}
+		if err := archiveRows(tx, "books", "t.id = ?", dropID); err != nil {
+			return err
+		}
+		if err := archiveRows(tx, "book_enrichment", "t.book_id = ?", dropID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE library_recovery SET recovered_book_id = ? WHERE original_book_id = ?`, keepID, dropID); err != nil {
 			return err
 		}
 
@@ -133,8 +141,7 @@ func (d *DB) MergeBooks(keepID, dropID int64) error {
 			return err
 		}
 
-		_, err = tx.Exec(`DELETE FROM books WHERE id = ?`, dropID)
-		return err
+		return deleteBookRows(tx, dropID, false)
 	})
 }
 
@@ -142,14 +149,15 @@ func (d *DB) MergeBooks(keepID, dropID int64) error {
 // normalized (title, author), for scan-time duplicate detection. Returns
 // ok=false (not an error) if title or author is blank -- too weak a key to
 // match on (e.g. a parse-error row whose "title" is just the filename).
-func (d *DB) findBookByTitleAuthor(title, author string) (id int64, ok bool, err error) {
+func (d *DB) findBookByTitleAuthor(title, author, language string) (id int64, ok bool, err error) {
 	if title == "" || author == "" {
 		return 0, false, nil
 	}
 	err = d.sql.QueryRow(`
 		SELECT id FROM books
 		WHERE LOWER(TRIM(title)) = LOWER(TRIM(?)) AND LOWER(TRIM(author)) = LOWER(TRIM(?))
-		LIMIT 1`, title, author).Scan(&id)
+		AND (library_language(language) = '' OR library_language(?) = '' OR library_language(language) = library_language(?))
+		ORDER BY id LIMIT 1`, title, author, language, language).Scan(&id)
 	if err == sql.ErrNoRows {
 		return 0, false, nil
 	}
@@ -168,20 +176,21 @@ func (d *DB) findBookByTitleAuthor(title, author string) (id int64, ok bool, err
 // already indexed as their own rows before the check existed.
 func (d *DB) ConsolidateDuplicateTitles(libraryRoots []string) error {
 	rows, err := d.sql.Query(`
-		SELECT id, LOWER(TRIM(title)), LOWER(TRIM(author)) FROM books
+		SELECT id, LOWER(TRIM(title)), LOWER(TRIM(author)), library_language(language) FROM books
 		WHERE TRIM(title) != '' AND TRIM(author) != ''
-		ORDER BY LOWER(TRIM(title)), LOWER(TRIM(author)), id`)
+		ORDER BY LOWER(TRIM(title)), LOWER(TRIM(author)), library_language(language), id`)
 	if err != nil {
 		return err
 	}
 	type row struct {
 		id            int64
 		title, author string
+		language      string
 	}
 	var all []row
 	for rows.Next() {
 		var r row
-		if err := rows.Scan(&r.id, &r.title, &r.author); err != nil {
+		if err := rows.Scan(&r.id, &r.title, &r.author, &r.language); err != nil {
 			rows.Close()
 			return err
 		}
@@ -195,7 +204,7 @@ func (d *DB) ConsolidateDuplicateTitles(libraryRoots []string) error {
 	i := 0
 	for i < len(all) {
 		j := i + 1
-		for j < len(all) && all[j].title == all[i].title && all[j].author == all[i].author {
+		for j < len(all) && all[j].title == all[i].title && all[j].author == all[i].author && all[j].language == all[i].language {
 			j++
 		}
 		if j-i > 1 {
@@ -216,38 +225,10 @@ func (d *DB) ConsolidateDuplicateTitles(libraryRoots []string) error {
 	return nil
 }
 
-// MergeDuplicateISBN looks for another books row whose book_enrichment.isbn
-// matches bookID's, and merges them (per pickCanonical) if found. Intended
-// to be called right after ApplyEnrichment fills in an ISBN, to catch
-// duplicates whose titles differ too much for title+author matching
-// (translations, subtitle variations) but share a real ISBN.
+// MergeDuplicateISBN consolidates verified copies, not editions that merely
+// inherited the same default physical ISBN from a provider's work record.
 func (d *DB) MergeDuplicateISBN(bookID int64, libraryRoots []string) error {
-	var isbn string
-	if err := d.sql.QueryRow(`SELECT COALESCE(isbn, '') FROM book_enrichment WHERE book_id = ?`, bookID).Scan(&isbn); err != nil {
-		if err == sql.ErrNoRows {
-			return nil
-		}
-		return err
-	}
-	if isbn == "" {
-		return nil
-	}
-
-	var otherID int64
-	err := d.sql.QueryRow(`
-		SELECT book_id FROM book_enrichment
-		WHERE isbn = ? AND book_id != ?
-		LIMIT 1`, isbn, bookID).Scan(&otherID)
-	if err == sql.ErrNoRows {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-
-	keepID, dropID, err := d.pickCanonical(bookID, otherID, libraryRoots)
-	if err != nil {
-		return err
-	}
-	return d.MergeBooks(keepID, dropID)
+	d.scanMu.Lock()
+	defer d.scanMu.Unlock()
+	return d.mergeVerifiedCopies(bookID, libraryRoots)
 }

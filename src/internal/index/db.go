@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"embed"
 	"fmt"
+	"sync"
 
 	"github.com/pressly/goose/v3"
 	"github.com/sethwv/my-sideload-library/internal/logging"
@@ -18,7 +19,8 @@ import (
 var migrationsFS embed.FS
 
 type DB struct {
-	sql *sql.DB
+	sql    *sql.DB
+	scanMu sync.Mutex
 }
 
 // withTx runs fn atomically. Multi-table index changes use this instead of
@@ -85,6 +87,14 @@ func Open(dbPath string) (*DB, error) {
 		return nil, fmt.Errorf("repair Chaptarr series: %w", err)
 	}
 
+	if err := db.repairMetadata(); err != nil {
+		sdb.Close()
+		return nil, fmt.Errorf("repair metadata: %w", err)
+	}
+	if err := db.repairLibraryIntegrity(); err != nil {
+		sdb.Close()
+		return nil, fmt.Errorf("repair library integrity: %w", err)
+	}
 	return db, nil
 }
 

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"path"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -53,6 +55,7 @@ func (s *Server) RunEnrichmentQueue(ctx context.Context) {
 			sleepOrDone(ctx, idlePollInterval)
 			continue
 		}
+		s.verifyStoredHardcoverMatches(ctx)
 
 		candidates, err := s.DB.BooksNeedingEnrichment(enrichmentBatchSize)
 		if err != nil {
@@ -305,6 +308,13 @@ func (s *Server) promoteEnrichedConnectionMatch(c users.ConnectionEnrichmentCand
 }
 
 func (s *Server) promoteStoredConnectionMatches() (int, error) {
+	live, replacements, err := s.DB.LibraryIdentityLinks()
+	if err != nil {
+		return 0, err
+	}
+	if err := s.Users.RepairConnectionBookLinks(live, replacements); err != nil {
+		return 0, err
+	}
 	candidates, err := s.Users.ConnectionPromotionCandidates(enrichmentBatchSize)
 	if err != nil {
 		return 0, err
@@ -406,6 +416,11 @@ func (s *Server) processChaptarrMatch(ctx context.Context, c index.EnrichmentCan
 			hc, hcDetail = m, d
 		}
 	}
+	if hc.ID != "" {
+		if _, plausible := hardcover.BestConfidentMatch([]hardcover.Match{hc}, match.Title, ""); !plausible || hc.ID != match.HardcoverID {
+			hc, hcDetail = hardcover.Match{}, hardcover.Detail{}
+		}
+	}
 
 	fields := mergeChaptarrFields(match, hc, hcDetail)
 	if err := s.DB.ApplyEnrichment(c.ID, fields, index.SourceChaptarr); err != nil {
@@ -415,6 +430,11 @@ func (s *Server) processChaptarrMatch(ctx context.Context, c index.EnrichmentCan
 	if match.HardcoverID != "" {
 		if err := s.DB.SetHardcoverID(c.ID, match.HardcoverID); err != nil {
 			s.log().Error("enrichment queue: save hardcover id for book")
+		}
+	}
+	if hc.ID != "" && hc.ID == match.HardcoverID {
+		if err := s.DB.ConfirmHardcoverMatch(c.ID, hc.ID); err != nil {
+			s.log().Error("enrichment queue: confirm hardcover match failed")
 		}
 	}
 
@@ -427,7 +447,7 @@ func (s *Server) processChaptarrMatch(ctx context.Context, c index.EnrichmentCan
 	}
 
 	// A duplicate merge can delete c.ID, so it must run after its cover work.
-	if fields.ISBN != "" {
+	if hc.ID != "" {
 		if err := s.DB.MergeDuplicateISBN(c.ID, s.LibraryPaths); err != nil {
 			s.log().Error("enrichment queue: isbn merge check failed for book")
 		}
@@ -440,11 +460,17 @@ func (s *Server) processHardcoverMatch(ctx context.Context, c index.EnrichmentCa
 		return false
 	}
 
+	title := hardcover.CleanTitle(c.Title)
 	author := c.Author
 	if strings.EqualFold(strings.TrimSpace(author), "unknown") {
 		author = ""
 	}
-	matches, err := s.Hardcover.Search(ctx, c.Title, author, c.Identifier)
+	// Folder context is corroborating evidence when an EPUB supplies no
+	// author. Do not replace a real author or infer one from a flat filename.
+	if author == "" && strings.Count(c.FilePath, "/") >= 2 {
+		author = path.Base(path.Dir(path.Dir(c.FilePath)))
+	}
+	matches, err := s.Hardcover.Search(ctx, title, author, c.Identifier)
 	if err != nil {
 		s.log().Error("enrichment queue: search failed for book")
 		if hardcover.Retryable(err) {
@@ -461,7 +487,7 @@ func (s *Server) processHardcoverMatch(ctx context.Context, c index.EnrichmentCa
 		}
 		return true
 	}
-	best, ok := hardcover.BestConfidentMatch(matches, c.Title, author)
+	best, ok := hardcover.BestConfidentMatch(matches, title, author)
 	if !ok {
 		if err := s.DB.SetEnrichmentStatus(c.ID, "no_match"); err != nil {
 			s.log().Error("enrichment queue: mark no_match failed for book")
@@ -491,7 +517,7 @@ func (s *Server) processHardcoverMatch(ctx context.Context, c index.EnrichmentCa
 		s.DB.SetEnrichmentStatus(c.ID, "error")
 		return true
 	}
-	if err := s.DB.SetHardcoverID(c.ID, best.ID); err != nil {
+	if err := s.DB.ConfirmHardcoverMatch(c.ID, best.ID); err != nil {
 		s.log().Error("enrichment queue: save hardcover id for book")
 	}
 
@@ -506,12 +532,116 @@ func (s *Server) processHardcoverMatch(ctx context.Context, c index.EnrichmentCa
 	if err := s.DB.SetEnrichmentStatus(c.ID, "done"); err != nil {
 		s.log().Error("enrichment queue: mark done failed for book")
 	}
-	if fields.ISBN != "" {
+	if best.ID != "" {
 		if err := s.DB.MergeDuplicateISBN(c.ID, s.LibraryPaths); err != nil {
 			s.log().Error("enrichment queue: isbn merge check failed for book")
 		}
 	}
 	return true
+}
+
+// verifyStoredHardcoverMatches uses bounded batches through the existing
+// rate-limited client. Only records without an ID need a fresh search, using
+// Chaptarr's repaired identity rather than the original noisy EPUB title.
+func (s *Server) verifyStoredHardcoverMatches(ctx context.Context) {
+	if !s.Hardcover.Enabled() {
+		return
+	}
+	candidates, err := s.DB.BooksNeedingHardcoverVerification(50)
+	if err != nil {
+		s.log().Error("enrichment queue: list hardcover verification candidates")
+		return
+	}
+	var ids []string
+	var valid []index.HardcoverVerification
+	for _, c := range candidates {
+		if ctx.Err() != nil {
+			return
+		}
+		if c.HardcoverID == "" {
+			s.searchMissingHardcoverID(ctx, c)
+			continue
+		}
+		if n, err := strconv.ParseInt(c.HardcoverID, 10, 64); err != nil || n <= 0 {
+			if err := s.DB.FailHardcoverVerification(c.BookID, true); err != nil {
+				s.log().Error("enrichment queue: reject invalid hardcover id")
+			}
+			continue
+		}
+		ids = append(ids, c.HardcoverID)
+		valid = append(valid, c)
+	}
+	if len(ids) == 0 {
+		return
+	}
+	matches, details, lookupErr := s.Hardcover.GetByIDs(ctx, ids)
+	for _, c := range valid {
+		if ctx.Err() != nil {
+			return
+		}
+		match, found := matches[c.HardcoverID]
+		if lookupErr != nil || !found || match.ID != c.HardcoverID {
+			if err := s.DB.FailHardcoverVerification(c.BookID, lookupErr == nil); err != nil {
+				s.log().Error("enrichment queue: record hardcover verification failure")
+			}
+			continue
+		}
+		book, err := s.DB.Get(c.BookID)
+		if err != nil || book == nil {
+			continue
+		}
+		if _, plausible := hardcover.BestConfidentMatch([]hardcover.Match{match}, book.Title, ""); !plausible {
+			if err := s.DB.FailHardcoverVerification(c.BookID, true); err != nil {
+				s.log().Error("enrichment queue: reject unrelated hardcover verification")
+			}
+			continue
+		}
+		if err := s.DB.ApplyVerifiedMetadata(c.BookID, c.HardcoverID, hardcoverMetadataPatch(match, details[c.HardcoverID])); err != nil {
+			s.log().Error("enrichment queue: apply verified metadata")
+			continue
+		}
+		if err := s.DB.MergeDuplicateISBN(c.BookID, s.LibraryPaths); err != nil {
+			s.log().Error("enrichment queue: consolidate verified copies")
+		}
+	}
+}
+
+func (s *Server) searchMissingHardcoverID(ctx context.Context, c index.HardcoverVerification) {
+	book, err := s.DB.Get(c.BookID)
+	if err != nil || book == nil {
+		return
+	}
+	matches, lookupErr := s.Hardcover.Search(ctx, book.Title, book.Author, book.Identifier)
+	if ctx.Err() != nil {
+		return
+	}
+	match, found := hardcover.BestConfidentMatch(matches, book.Title, book.Author)
+	if lookupErr != nil || !found {
+		if err := s.DB.FailHardcoverVerification(c.BookID, lookupErr == nil); err != nil {
+			s.log().Error("enrichment queue: record hardcover search verification failure")
+		}
+		return
+	}
+	detail, err := s.Hardcover.Detail(ctx, match.ID)
+	if err != nil {
+		if ctx.Err() == nil {
+			if saveErr := s.DB.FailHardcoverVerification(c.BookID, false); saveErr != nil {
+				s.log().Error("enrichment queue: record hardcover detail failure")
+			}
+		}
+		return
+	}
+	if err := s.DB.SetHardcoverID(c.BookID, match.ID); err != nil {
+		s.log().Error("enrichment queue: store verified search id")
+		return
+	}
+	if err := s.DB.ApplyVerifiedMetadata(c.BookID, match.ID, hardcoverMetadataPatch(match, detail)); err != nil {
+		s.log().Error("enrichment queue: apply verified search")
+		return
+	}
+	if err := s.DB.MergeDuplicateISBN(c.BookID, s.LibraryPaths); err != nil {
+		s.log().Error("enrichment queue: consolidate verified search copies")
+	}
 }
 
 func sleepOrDone(ctx context.Context, d time.Duration) {

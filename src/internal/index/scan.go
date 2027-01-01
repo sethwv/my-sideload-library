@@ -40,6 +40,8 @@ func (d *DB) Reimport(libraryRoots []string, saver CoverSaver) error {
 }
 
 func (d *DB) scanAndRecord(libraryRoots []string, saver CoverSaver, force bool) error {
+	d.scanMu.Lock()
+	defer d.scanMu.Unlock()
 	start := time.Now()
 	if err := d.scan(libraryRoots, saver, force); err != nil {
 		return err
@@ -59,13 +61,15 @@ type seenKey struct {
 }
 
 func (d *DB) scan(libraryRoots []string, saver CoverSaver, force bool) error {
+	if len(libraryRoots) == 0 {
+		return fmt.Errorf("cannot scan without library roots")
+	}
 	seen := make(map[seenKey]bool)
 
 	for _, root := range libraryRoots {
 		err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
-				logger.Error("scan: walk error at")
-				return nil
+				return err
 			}
 			if entry.IsDir() {
 				return nil
@@ -82,12 +86,11 @@ func (d *DB) scan(libraryRoots []string, saver CoverSaver, force bool) error {
 
 			info, err := entry.Info()
 			if err != nil {
-				logger.Error("scan: stat error for")
-				return nil
+				return err
 			}
 
 			if err := d.upsertIfChanged(root, rel, path, info, saver, force); err != nil {
-				logger.Error("scan: upsert error for")
+				return err
 			}
 			return nil
 		})
@@ -103,8 +106,7 @@ func (d *DB) scan(libraryRoots []string, saver CoverSaver, force bool) error {
 	if err := d.ConsolidateDuplicateTitles(libraryRoots); err != nil {
 		return fmt.Errorf("consolidate duplicates: %w", err)
 	}
-
-	return nil
+	return d.repairLibraryIntegrity()
 }
 
 func (d *DB) upsertIfChanged(root, relPath, fullPath string, info fs.FileInfo, saver CoverSaver, force bool) error {
@@ -196,7 +198,7 @@ func (d *DB) upsertIfChanged(root, relPath, fullPath string, info fs.FileInfo, s
 	}
 
 	if parseErr == nil {
-		if matchID, ok, ferr := d.findBookByTitleAuthor(title, author); ferr != nil {
+		if matchID, ok, ferr := d.findBookByTitleAuthor(title, author, language); ferr != nil {
 			return ferr
 		} else if ok {
 			return d.insertLocation(matchID, root, relPath, size, mtime, saver, hasCover, meta)
@@ -321,13 +323,12 @@ func (d *DB) removeCanonicalFile(bookID int64, seen map[seenKey]bool) error {
 			break
 		}
 	}
-	if promote == -1 && len(locs) > 0 {
+	if promote == -1 && seen == nil && len(locs) > 0 {
 		promote = 0
 	}
 
 	if promote == -1 {
-		_, err := d.sql.Exec(`DELETE FROM books WHERE id = ?`, bookID)
-		return err
+		return d.withTx(func(tx *sql.Tx) error { return deleteBookRows(tx, bookID, true) })
 	}
 
 	p := locs[promote]
@@ -347,6 +348,8 @@ func (d *DB) removeCanonicalFile(bookID int64, seen map[seenKey]bool) error {
 // copy and another known location exists, promotes that location instead
 // of deleting the book (see removeCanonicalFile).
 func (d *DB) DeleteByPath(root, relPath string) error {
+	d.scanMu.Lock()
+	defer d.scanMu.Unlock()
 	var bookID int64
 	err := d.sql.QueryRow(`SELECT id FROM books WHERE library_root = ? AND file_path = ?`, root, relPath).Scan(&bookID)
 	if err == sql.ErrNoRows {
@@ -361,6 +364,8 @@ func (d *DB) DeleteByPath(root, relPath string) error {
 
 // UpsertPath re-scans a single file within root, used by the fsnotify watcher.
 func (d *DB) UpsertPath(root, relPath string, saver CoverSaver) error {
+	d.scanMu.Lock()
+	defer d.scanMu.Unlock()
 	fullPath := filepath.Join(root, relPath)
 	info, err := os.Stat(fullPath)
 	if err != nil {

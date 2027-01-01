@@ -244,6 +244,11 @@ func TestMergeDuplicateISBN(t *testing.T) {
 	}
 	idA := insert("/lib/a", "one.epub", "Translated Title One")
 	idB := insert("/lib/b", "two.epub", "Different Title Two")
+	// Native edition identity, not an ISBN copied from a provider's default
+	// physical edition, can corroborate otherwise different metadata titles.
+	if _, err := db.sql.Exec(`UPDATE books SET identifier = '9781234567897'`); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := db.ApplyEnrichment(idA, MetadataPatch{ISBN: "9781234567897"}, SourceHardcover); err != nil {
 		t.Fatal(err)

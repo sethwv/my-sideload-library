@@ -52,6 +52,43 @@ func TestNewWatcher_StopsWhenContextCancelled(t *testing.T) {
 	}
 }
 
+func TestWatcherRenamePreservesBookID(t *testing.T) {
+	root := t.TempDir()
+	db := openTestDB(t)
+	oldPath := filepath.Join(root, "old.epub")
+	writeTestEpub(t, oldPath, "Watched Book", "Author")
+	if err := db.Scan([]string{root}, nil); err != nil {
+		t.Fatal(err)
+	}
+	books, err := db.List(SortTitle, false, 1, 10, Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := books[0].ID
+	ctx, cancel := context.WithCancel(context.Background())
+	w, err := NewWatcher(ctx, []string{root}, db, nil)
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		w.Run(ctx)
+		close(done)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	if err := os.Rename(oldPath, filepath.Join(root, "new.epub")); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 5*time.Second, func() bool {
+		book, err := db.Get(id)
+		return err == nil && book != nil && book.FilePath == "new.epub"
+	}, "renamed book to retain its original ID")
+}
+
 func waitFor(t *testing.T, timeout time.Duration, cond func() bool, desc string) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
