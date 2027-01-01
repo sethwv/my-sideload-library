@@ -611,9 +611,9 @@ func TestParseSeriesTitle(t *testing.T) {
 		{"", "", 0},
 	}
 	for _, tt := range tests {
-		name, index := parseSeriesTitle(tt.in)
+		name, index := ParseSeriesTitle(tt.in)
 		if name != tt.wantName || index != tt.wantIndex {
-			t.Errorf("parseSeriesTitle(%q) = (%q, %v), want (%q, %v)", tt.in, name, index, tt.wantName, tt.wantIndex)
+			t.Errorf("ParseSeriesTitle(%q) = (%q, %v), want (%q, %v)", tt.in, name, index, tt.wantName, tt.wantIndex)
 		}
 	}
 }

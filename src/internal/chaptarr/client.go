@@ -16,6 +16,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -37,7 +38,7 @@ const maxErrorResponseBytes = 4 << 10
 // Chaptarr validates pageSize against an upstream maximum of 500.
 const catalogPageSize = 500
 const catalogQuery = "includeUnmonitored=true&mediaType=ebook&downloaded=true"
-const catalogCacheVersion = "v2"
+const catalogCacheVersion = "v3"
 
 // Client is safe for concurrent use. baseURL/apiKey/enabled are mutable
 // (see SetConfig) so the admin Integrations page can turn Chaptarr on/off
@@ -208,7 +209,7 @@ type bookDocument struct {
 	ID              int      `json:"id"`
 	Title           string   `json:"title"`
 	AuthorID        int      `json:"authorId"`
-	SeriesTitle     string   `json:"seriesTitle"` // e.g. "Mistborn #1" — see parseSeriesTitle
+	SeriesTitle     string   `json:"seriesTitle"` // e.g. "Mistborn #1"; see ParseSeriesTitle
 	Genres          []string `json:"genres"`
 	HasFiles        bool     `json:"hasFiles"`
 	HardcoverBookID string   `json:"hardcoverBookId"` // e.g. "hc:1686204" when Chaptarr sourced this book from Hardcover; see parseHardcoverID
@@ -232,10 +233,7 @@ type bookFileDocument struct {
 	Path   string `json:"path"`
 }
 
-// seriesTitleRE splits Chaptarr's combined "<series name> #<index>" field
-// (confirmed format, including fractional indices like "#6.5" for
-// novellas/interludes) back into name and index.
-var seriesTitleRE = regexp.MustCompile(`^(.*)\s+#([0-9]+(?:\.[0-9]+)?)$`)
+var seriesTitleRE = regexp.MustCompile(`^(.+?)\s+#([0-9]+(?:\.[0-9]+)?)(?:$|[,\s/-].*)`)
 
 // parseHardcoverID strips Chaptarr's "hc:" source prefix from
 // hardcoverBookId, returning "" if the book wasn't sourced from Hardcover
@@ -250,13 +248,21 @@ func parseHardcoverID(hardcoverBookID string) string {
 	return s[len(prefix):]
 }
 
-func parseSeriesTitle(s string) (name string, index float64) {
-	m := seriesTitleRE.FindStringSubmatch(strings.TrimSpace(s))
+// ParseSeriesTitle selects the first series in Chaptarr's semicolon-separated
+// list. Use its first position for ranges and repeated split-volume positions;
+// positions from later series must never be paired with the first series' name.
+// A slash denotes split volumes (such as 1/5), not a fractional position.
+func ParseSeriesTitle(s string) (name string, index float64) {
+	first, _, _ := strings.Cut(s, ";")
+	first = strings.TrimSpace(first)
+	m := seriesTitleRE.FindStringSubmatch(first)
 	if m == nil {
-		return strings.TrimSpace(s), 0
+		return first, 0
 	}
-	var idx float64
-	fmt.Sscanf(m[2], "%f", &idx)
+	idx, err := strconv.ParseFloat(m[2], 64)
+	if err != nil {
+		return strings.TrimSpace(m[1]), 0
+	}
 	return strings.TrimSpace(m[1]), idx
 }
 
@@ -374,7 +380,7 @@ func (c *Client) ListBooks(ctx context.Context) ([]Book, error) {
 			// turn up a path for this specific book — nothing to match on.
 			continue
 		}
-		series, seriesIndex := parseSeriesTitle(d.SeriesTitle)
+		series, seriesIndex := ParseSeriesTitle(d.SeriesTitle)
 		b := Book{
 			ID:          d.ID,
 			Title:       d.Title,

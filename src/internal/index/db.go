@@ -80,6 +80,10 @@ func Open(dbPath string) (*DB, error) {
 		sdb.Close()
 		return nil, fmt.Errorf("migrate schema: %w", err)
 	}
+	if err := db.repairChaptarrSeries(); err != nil {
+		sdb.Close()
+		return nil, fmt.Errorf("repair Chaptarr series: %w", err)
+	}
 
 	return db, nil
 }
