@@ -16,10 +16,15 @@
 <div class="container">
 {{if .Impersonator}}
 <aside class="impersonation-banner" aria-label="User impersonation">
-  Logged in as <strong>{{.ImpersonatedUsername}}</strong> on behalf of <strong>{{.Impersonator}}</strong>. Changes affect this user's account.
-  <form method="POST" action="/account/impersonation/stop" class="inline-form">
-    {{template "csrf_field" .}}<button type="submit">Return to admin</button>
-  </form>
+  <div class="impersonation-banner-layout">
+    <div class="impersonation-banner-content">
+      <p class="impersonation-banner-title">Logged in as <strong>{{.ImpersonatedUsername}}</strong></p>
+      <p class="impersonation-banner-details muted">Your admin account: <strong>{{.Impersonator}}</strong>. Changes you make apply to <strong>{{.ImpersonatedUsername}}</strong>'s account.</p>
+    </div>
+    <form method="POST" action="/account/impersonation/stop" class="impersonation-banner-actions">
+      {{template "csrf_field" .}}<button type="submit">Return to admin</button>
+    </form>
+  </div>
 </aside>
 {{end}}
 {{template "content" .}}

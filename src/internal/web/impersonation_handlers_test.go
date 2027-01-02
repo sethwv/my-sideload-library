@@ -57,6 +57,21 @@ func TestAdminImpersonationUIAndReturn(t *testing.T) {
 	if recorder.Code != 200 || strings.Count(recorder.Body.String(), ">Log in as</button>") != 2 {
 		t.Fatalf("admin impersonation controls missing or include self: %d", recorder.Code)
 	}
+	table := strings.SplitN(strings.SplitN(recorder.Body.String(), `<table class="admin-users">`, 2)[1], "</table>", 2)[0]
+	if strings.Contains(table, "/impersonate") || strings.Contains(table, "<button") {
+		t.Fatal("user table should keep its compact Manage links, not impersonation buttons")
+	}
+	reader, _ := server.Users.UserByUsername("reader")
+	modalID := `id="manage-user-` + strconv.FormatInt(reader.ID, 10) + `"`
+	modal := strings.SplitN(recorder.Body.String(), modalID, 2)[1]
+	if strings.Index(modal, `class="modal-danger-zone"`) > strings.Index(modal, `/impersonate"`) {
+		t.Fatal("impersonation action should be grouped with Disable and Delete at the bottom")
+	}
+	actions := strings.SplitN(strings.SplitN(modal, `class="modal-account-actions">`, 2)[1], "</div>", 2)[0]
+	disable, remove, impersonate := strings.Index(actions, "/enabled"), strings.Index(actions, "/delete"), strings.Index(actions, "/impersonate")
+	if disable < 0 || remove <= disable || impersonate <= remove {
+		t.Fatal("account actions should share one row in Disable, Delete, Log in as order")
+	}
 	start := impersonateUser(t, server, "admin", "reader", true)
 	if start.Code != http.StatusSeeOther || start.Header().Get("Location") != "/" {
 		t.Fatalf("impersonation failed: %d %s", start.Code, start.Body.String())
@@ -66,7 +81,7 @@ func TestAdminImpersonationUIAndReturn(t *testing.T) {
 	recorder = httptest.NewRecorder()
 	server.Auth.RequireFull(http.HandlerFunc(server.AccountConnections)).ServeHTTP(recorder, request)
 	body := recorder.Body.String()
-	for _, text := range []string{"impersonation-banner", "Logged in as <strong>reader</strong>", "on behalf of <strong>admin</strong>", "Return to admin"} {
+	for _, text := range []string{"impersonation-banner", "impersonation-banner-content", "impersonation-banner-actions", "Logged in as <strong>reader</strong>", "Your admin account: <strong>admin</strong>", "Return to admin"} {
 		if recorder.Code != 200 || !strings.Contains(body, text) {
 			t.Fatalf("impersonation banner missing %q: %d", text, recorder.Code)
 		}

@@ -19,13 +19,7 @@
   <td>{{if .Email}}{{.Email}}{{else}}<span class="muted">None</span>{{end}}</td>
   <td>{{.Role}}</td>
   <td>{{if .Enabled}}Enabled{{else}}<span class="muted">Disabled</span>{{end}}</td>
-  <td><a href="#" onclick="return openModal('manage-user-{{.ID}}');">Manage</a>
-    {{if and $.CanImpersonate .Enabled (not .InvitePending) (ne .Username $.Username)}}
-    <form method="POST" action="/admin/users/{{.ID}}/impersonate" class="inline-form" data-confirm="You will use {{.Username}}'s permissions. Changes you make will affect their account." data-confirm-title="Log in as {{.Username}}?">
-      {{template "csrf_field" $}}<button type="submit">Log in as</button>
-    </form>
-    {{end}}
-  </td>
+  <td><a href="#" onclick="return openModal('manage-user-{{.ID}}');">Manage</a></td>
 </tr>
 {{end}}
 </table>
@@ -99,6 +93,7 @@
     {{end}}
 
     <div class="modal-danger-zone">
+      <div class="modal-account-actions">
       <form method="POST" action="/admin/users/{{.ID}}/enabled"{{if .Enabled}} data-confirm="This immediately prevents {{.Username}} from signing in." data-confirm-title="Disable account?"{{end}}>
         {{template "csrf_field" $}}
         <input type="hidden" name="enabled" value="{{if .Enabled}}false{{else}}true{{end}}">
@@ -108,6 +103,13 @@
         {{template "csrf_field" $}}
         <button type="submit">Delete user</button>
       </form>
+      {{if and $.CanImpersonate .Enabled (not .InvitePending) (ne .Username $.Username)}}
+      <form method="POST" action="/admin/users/{{.ID}}/impersonate" data-confirm="You will use {{.Username}}'s permissions. Changes you make will affect their account." data-confirm-title="Log in as {{.Username}}?">
+        {{template "csrf_field" $}}
+        <button type="submit">Log in as</button>
+      </form>
+      {{end}}
+      </div>
     </div>
   </div>
 </div>

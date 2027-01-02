@@ -100,11 +100,31 @@ button:hover { background: #f7f7f7; }
 .inline-form { display: inline; }
 
 .impersonation-banner {
-  border: 2px solid currentColor;
-  padding: 0.75em;
-  margin-bottom: 1em;
+  border: 1px solid #ddd;
+  -webkit-border-radius: 8px;
+  border-radius: 8px;
+  background: #f7f7f7;
+  padding: 1em;
+  margin: 0 0 1em;
 }
-.impersonation-banner button { margin: 0.4em 0; }
+/* Use the same table layout primitive as other Kobo-compatible panels. */
+.impersonation-banner-layout { display: table; width: 100%; table-layout: fixed; }
+.impersonation-banner-content { display: table-cell; vertical-align: middle; }
+.impersonation-banner-title { margin: 0 0 0.25em; word-wrap: break-word; }
+.impersonation-banner-details { margin: 0; font-size: 0.85em; word-wrap: break-word; }
+.impersonation-banner-actions {
+  display: table-cell;
+  width: 12em;
+  padding-left: 1em;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+@media (max-width: 40em) {
+  .impersonation-banner-layout,
+  .impersonation-banner-content,
+  .impersonation-banner-actions { display: block; }
+  .impersonation-banner-actions { width: auto; padding: 0; margin-top: 0.75em; white-space: normal; }
+}
 .connection-actions { margin-top: 1em; }
 .connection-tab-check { display: inline-block; vertical-align: -0.15em; }
 .btn-link {
@@ -648,6 +668,10 @@ label { display: block; margin: 0.6em 0; }
   padding-top: 1em;
   border-top: 1px solid #ddd;
 }
+.modal-account-actions { display: table; table-layout: fixed; width: 100%; }
+.modal-account-actions form { display: table-cell; padding-right: 0.5em; vertical-align: top; }
+.modal-account-actions form:last-child { padding-right: 0; }
+.modal-account-actions button { width: 100%; padding-right: 0.4em; padding-left: 0.4em; font-size: 0.9em; }
 .modal-dates {
   margin-top: 0.5em;
   font-size: 0.85em;
@@ -902,6 +926,7 @@ html.theme-dark .btn-download:focus, html.theme-dark .btn-hardcover:focus,
 html.theme-dark .shelf-toggle:focus { outline-color: #f2f2f2; }
 html.theme-dark .login-card, html.theme-dark .card, html.theme-dark .modal-box,
 html.theme-dark .integration-card,
+html.theme-dark .impersonation-banner,
 html.theme-dark .match-card { background: #222; border-color: #595959; }
 html.theme-dark .card .cover, html.theme-dark .edit-cover-wrap { background: #292929; }
 html.theme-dark .card-author, html.theme-dark .card-series, html.theme-dark .card-date,

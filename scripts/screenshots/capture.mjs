@@ -79,12 +79,18 @@ async function ensureMember(page, name) {
       page.locator('#add-user-modal form button[type="submit"]').click(),
     ]);
   }
-  await memberRow(page, name).getByRole("button", { name: "Log in as", exact: true }).waitFor();
+  await memberRow(page, name).getByRole("link", { name: "Manage", exact: true }).waitFor();
+}
+
+async function openMember(page, name) {
+  await page.goto(`${baseURL}/admin/users`, { waitUntil: "networkidle" });
+  await memberRow(page, name).getByRole("link", { name: "Manage", exact: true }).click();
+  await page.locator('.modal-overlay:visible form[action$="/impersonate"] button').scrollIntoViewIfNeeded();
 }
 
 async function showImpersonationConfirmation(page, name) {
-  await page.goto(`${baseURL}/admin/users`, { waitUntil: "networkidle" });
-  await memberRow(page, name).getByRole("button", { name: "Log in as", exact: true }).click();
+  await openMember(page, name);
+  await page.locator('.modal-overlay:visible form[action$="/impersonate"] button').click();
   await page.locator("#confirmation-modal:visible").waitFor();
 }
 
@@ -180,6 +186,9 @@ async function runAction(page, context, action, scenarioID) {
     }
     case "ensure_member":
       await ensureMember(page, resolve(value, context, scenarioID));
+      return;
+    case "open_member":
+      await openMember(page, resolve(value, context, scenarioID));
       return;
     case "impersonation_confirmation":
       await showImpersonationConfirmation(page, resolve(value, context, scenarioID));

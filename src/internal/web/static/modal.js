@@ -20,6 +20,7 @@ var librarySearch = null;
 var librarySearchParent = null;
 var librarySearchPlaceholder = null;
 var confirmedForm = null;
+var confirmationReturnModalId = null;
 
 function setLibrarySearchDisabled(disabled) {
   var search = document.getElementById("q");
@@ -70,7 +71,8 @@ function openModal(id) {
   return false;
 }
 
-function closeModal(id) {
+function closeModal(id, restorePrevious) {
+  var returnTo = id === "confirmation-modal" && restorePrevious !== false ? confirmationReturnModalId : null;
   var el = document.getElementById(id);
   if (el) {
     el.style.display = "none";
@@ -82,23 +84,34 @@ function closeModal(id) {
   openModalId = null;
   if (id === "confirmation-modal") {
     confirmedForm = null;
+    confirmationReturnModalId = null;
   }
   setLibrarySearchDisabled(false);
+  if (returnTo && document.getElementById(returnTo)) {
+    return openModal(returnTo);
+  }
   return false;
 }
 
 function confirmFormSubmission(form) {
+  var previousModal = openModalId;
+  if (previousModal && previousModal !== "confirmation-modal") {
+    closeModal(previousModal);
+  } else if (previousModal === "confirmation-modal") {
+    previousModal = confirmationReturnModalId;
+  }
   var title = document.getElementById("confirmation-title");
   var message = document.getElementById("confirmation-message");
   if (title) { title.textContent = form.getAttribute("data-confirm-title") || "Confirm action"; }
   if (message) { message.textContent = form.getAttribute("data-confirm") || "Are you sure you want to continue?"; }
   confirmedForm = form;
+  confirmationReturnModalId = previousModal;
   return openModal("confirmation-modal");
 }
 
 function submitConfirmedForm() {
   var form = confirmedForm;
-  closeModal("confirmation-modal");
+  closeModal("confirmation-modal", false);
   if (form) { form.submit(); }
   return false;
 }

@@ -32,7 +32,7 @@ Only an Admin can set individual Allow or Deny permission overrides. User Manage
 
 ## Log in as a user
 
-Accounts with the **Admin** role can select **Log in as** beside another enabled user in **Admin → Users**. This is not available to User Managers or accounts with delegated user-management permissions. Pending invitations and disabled accounts cannot be impersonated.
+Accounts with the **Admin** role can open **Manage** for another enabled user in **Admin → Users**, then select **Log in as** at the bottom beside **Disable account** and **Delete user**. This is not available to User Managers or accounts with delegated user-management permissions. Pending invitations and disabled accounts cannot be impersonated.
 
 {% include screenshot-pair.html id="admin-impersonate-user" %}
 

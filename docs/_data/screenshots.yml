@@ -359,12 +359,13 @@
 
 - id: admin-impersonate-user
   title: Log in as a user
-  description: The Log in as action is available only to accounts with the Admin role.
+  description: The Log in as action appears in the user's management panel for accounts with the Admin role.
   actions:
     - login
     - ensure_member: Screenshot reader
+    - open_member: Screenshot reader
   annotations:
-    - selector: '.admin-users tr:has-text("Screenshot reader") form[action$="/impersonate"] button'
+    - selector: '.modal-overlay:visible form[action$="/impersonate"] button'
       label: Admins can log in as another enabled user
       placement: bottom
 
@@ -401,6 +402,6 @@
     - impersonate: Screenshot reader
     - return_to_admin
   annotations:
-    - selector: '.admin-users tr:has-text("Screenshot reader") form[action$="/impersonate"] button'
+    - selector: '.admin-users tr:has-text("Screenshot reader") a'
       label: Back in the original administrator account
       placement: bottom
