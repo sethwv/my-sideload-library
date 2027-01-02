@@ -9,6 +9,8 @@ import (
 
 type Connection struct {
 	Provider      string
+	SourceMode    string
+	RemoteUserID  string
 	Enabled       bool
 	HasSecret     bool
 	LastSuccessAt int64
@@ -108,7 +110,7 @@ func (s *Store) ListConnections(username string) ([]Connection, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.sql.Query(`SELECT provider, enabled, secret != '', last_success_at, last_attempt_at, next_attempt_at, last_error FROM user_connections WHERE user_id = ? ORDER BY provider`, userID)
+	rows, err := s.sql.Query(`SELECT provider, source_mode, remote_user_id, enabled, secret != '', last_success_at, last_attempt_at, next_attempt_at, last_error FROM user_connections WHERE user_id = ? ORDER BY provider`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +119,7 @@ func (s *Store) ListConnections(username string) ([]Connection, error) {
 	for rows.Next() {
 		var connection Connection
 		var enabled, hasSecret int
-		if err := rows.Scan(&connection.Provider, &enabled, &hasSecret, &connection.LastSuccessAt, &connection.LastAttemptAt, &connection.NextAttemptAt, &connection.LastError); err != nil {
+		if err := rows.Scan(&connection.Provider, &connection.SourceMode, &connection.RemoteUserID, &enabled, &hasSecret, &connection.LastSuccessAt, &connection.LastAttemptAt, &connection.NextAttemptAt, &connection.LastError); err != nil {
 			return nil, err
 		}
 		connection.Enabled, connection.HasSecret = enabled != 0, hasSecret != 0
@@ -127,6 +129,10 @@ func (s *Store) ListConnections(username string) ([]Connection, error) {
 }
 
 func (s *Store) ReplaceConnectionSnapshot(username, provider string, shelves []ConnectionShelf, items []ConnectionItem) error {
+	return s.replaceConnectionSnapshot(username, provider, shelves, items, nil)
+}
+
+func (s *Store) replaceConnectionSnapshot(username, provider string, shelves []ConnectionShelf, items []ConnectionItem, settings *ConnectionImportSettings) error {
 	userID, err := s.connectionUserID(username)
 	if err != nil {
 		return err
@@ -136,6 +142,11 @@ func (s *Store) ReplaceConnectionSnapshot(username, provider string, shelves []C
 		return err
 	}
 	defer tx.Rollback()
+	if settings != nil {
+		if err := saveConnectionImport(tx, userID, provider, *settings); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.Exec(`CREATE TEMP TABLE IF NOT EXISTS current_connection_snapshot (remote_shelf_key TEXT NOT NULL, external_id TEXT NOT NULL, PRIMARY KEY (remote_shelf_key, external_id))`); err != nil {
 		return err
 	}
@@ -185,6 +196,19 @@ func (s *Store) ReplaceConnectionSnapshot(username, provider string, shelves []C
 		placeholders := strings.TrimRight(strings.Repeat("?,", len(keys)), ",")
 		if _, err := tx.Exec(`DELETE FROM connection_shelves WHERE user_id = ? AND provider = ? AND remote_key NOT IN (`+placeholders+`)`, args...); err != nil {
 			return err
+		}
+	}
+	if settings != nil && settings.SelectedShelves != nil {
+		if _, err := tx.Exec(`UPDATE connection_shelves SET selected = 0 WHERE user_id = ? AND provider = ?`, userID, provider); err != nil {
+			return err
+		}
+		for _, key := range settings.SelectedShelves {
+			if !seen[key] {
+				return fmt.Errorf("selected shelf is not in snapshot")
+			}
+			if _, err := tx.Exec(`UPDATE connection_shelves SET selected = 1 WHERE user_id = ? AND provider = ? AND remote_key = ?`, userID, provider, key); err != nil {
+				return err
+			}
 		}
 	}
 	return tx.Commit()

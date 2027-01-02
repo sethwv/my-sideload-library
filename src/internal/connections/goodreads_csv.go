@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// ParseGoodreadsCSV reads Goodreads' Library Export format into a normalized
+// ParseGoodreadsCSV reads Goodreads' Library Export CSV into a normalized
 // snapshot. The caller owns the uploaded stream and can reconcile the result
 // only after the user has selected its discovered shelves.
 func ParseGoodreadsCSV(r io.Reader) (Snapshot, error) {

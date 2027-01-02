@@ -41,7 +41,9 @@ type Server struct {
 	BuildDate       string
 	Tasks           *tasks.Manager
 	HardcoverSource connections.Source
+	GoodreadsAPI    connections.ShelfSource
 	RateLimiter     *RateLimiter
+	connectionLocks [64]sync.Mutex
 
 	enrichmentMu         sync.RWMutex
 	enrichmentQueueState string
@@ -1669,6 +1671,10 @@ func (s *Server) AccountConnections(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) renderConnections(w http.ResponseWriter, r *http.Request, errMsg, status string) {
+	s.renderConnectionData(w, r, errMsg, status, nil)
+}
+
+func (s *Server) renderConnectionData(w http.ResponseWriter, r *http.Request, errMsg, status string, extra map[string]any) {
 	base, _, err := s.baseData(r)
 	if err != nil {
 		http.Error(w, "failed to load page", http.StatusInternalServerError)
@@ -1698,7 +1704,17 @@ func (s *Server) renderConnections(w http.ResponseWriter, r *http.Request, errMs
 		provider = "goodreads"
 	}
 	data := map[string]any{"Title": "Connections", "AccountTab": "connections", "ConnectionTab": provider, "Error": errMsg, "Status": status, "Connections": providerConnections, "GoodreadsShelves": goodreadsShelves, "GoodreadsConnection": connectionForProvider(providerConnections, "goodreads"), "HardcoverShelves": hardcoverShelves, "HardcoverConnection": connectionForProvider(providerConnections, "hardcover")}
+	goodreads := connectionForProvider(providerConnections, "goodreads")
+	data["GoodreadsModes"] = goodreadsModes
+	data["GoodreadsMode"] = goodreadsMode(goodreads)
+	if goodreads != nil {
+		data["GoodreadsProfileID"] = goodreads.RemoteUserID
+		if goodreads.RemoteUserID != "" {
+			data["GoodreadsAPIShelves"] = goodreadsShelves
+		}
+	}
 	mergeInto(data, base)
+	mergeInto(data, extra)
 	render(w, "account_connections.html", data)
 }
 
@@ -1709,75 +1725,6 @@ func connectionForProvider(connections []users.Connection, provider string) *use
 		}
 	}
 	return nil
-}
-
-func (s *Server) AccountGoodreadsUpload(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 10<<20)
-	if err := r.ParseMultipartForm(10 << 20); err != nil {
-		s.renderConnections(w, r, "upload a Goodreads CSV smaller than 10 MB", "")
-		return
-	}
-	file, _, err := r.FormFile("file")
-	if err != nil {
-		s.renderConnections(w, r, "choose a Goodreads CSV file", "")
-		return
-	}
-	defer file.Close()
-	snapshot, err := connections.ParseGoodreadsCSV(file)
-	if err != nil {
-		s.renderConnections(w, r, err.Error(), "")
-		return
-	}
-	username, _ := auth.UsernameFromContext(r.Context())
-	if err := s.Users.SaveConnection(username, "goodreads", "", true); err != nil {
-		http.Error(w, "failed to save connection", http.StatusInternalServerError)
-		return
-	}
-	if err := connections.Reconcile(username, "goodreads", snapshot, s.Users, s.DB); err != nil {
-		http.Error(w, "failed to import Goodreads library", http.StatusInternalServerError)
-		return
-	}
-	s.renderConnections(w, r, "", "Goodreads import saved. Select shelves to sync.")
-}
-
-func (s *Server) AccountGoodreadsShelves(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad form", http.StatusBadRequest)
-		return
-	}
-	username, _ := auth.UsernameFromContext(r.Context())
-	shelves, err := s.Users.ConnectionShelves(username, "goodreads")
-	if err != nil {
-		http.Error(w, "failed to load Goodreads shelves", http.StatusInternalServerError)
-		return
-	}
-	for _, shelf := range shelves {
-		if err := s.Users.SetConnectionShelfSelection(username, "goodreads", shelf.RemoteKey, r.FormValue("shelf-"+shelf.RemoteKey) == "on"); err != nil {
-			http.Error(w, "failed to save Goodreads shelves", http.StatusInternalServerError)
-			return
-		}
-	}
-	var snapshot connections.Snapshot
-	for _, shelf := range shelves {
-		snapshot.Shelves = append(snapshot.Shelves, connections.Shelf{Key: shelf.RemoteKey, Name: shelf.Name})
-		items, err := s.Users.ConnectionItems(username, "goodreads", shelf.RemoteKey)
-		if err != nil {
-			http.Error(w, "failed to load Goodreads items", http.StatusInternalServerError)
-			return
-		}
-		for _, item := range items {
-			snapshot.Items = append(snapshot.Items, connections.Item{ShelfKey: item.RemoteShelfKey, ExternalID: item.ExternalID, Title: item.Title, Author: item.Author, ISBN: item.ISBN, AddedAt: item.AddedAt, Position: item.SourcePosition})
-		}
-	}
-	if err := connections.Reconcile(username, "goodreads", snapshot, s.Users, s.DB); err != nil {
-		http.Error(w, "failed to sync Goodreads shelves", http.StatusInternalServerError)
-		return
-	}
-	http.Redirect(w, r, "/account/connections?provider=goodreads", http.StatusSeeOther)
-}
-
-func (s *Server) AccountGoodreadsDisconnect(w http.ResponseWriter, r *http.Request) {
-	s.disconnectConnection(w, r, "goodreads")
 }
 
 func (s *Server) AccountHardcoverToken(w http.ResponseWriter, r *http.Request) {
@@ -1837,6 +1784,8 @@ func (s *Server) AccountHardcoverDisconnect(w http.ResponseWriter, r *http.Reque
 
 func (s *Server) disconnectConnection(w http.ResponseWriter, r *http.Request, provider string) {
 	username, _ := auth.UsernameFromContext(r.Context())
+	unlock := s.lockConnection(username, provider)
+	defer unlock()
 	shelves, err := s.Users.ConnectionShelves(username, provider)
 	if err != nil {
 		http.Error(w, "failed to load connection shelves", http.StatusInternalServerError)

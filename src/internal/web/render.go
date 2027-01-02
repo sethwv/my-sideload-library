@@ -264,6 +264,11 @@ func pageTemplate(page string) (*template.Template, error) {
 	if err != nil {
 		return nil, err
 	}
+	if page == "account_connections.html" {
+		if _, err := tmpl.ParseFS(templatesFS, "templates/connection_*.html"); err != nil {
+			return nil, err
+		}
+	}
 	return tmpl.ParseFS(templatesFS, "templates/"+page)
 }
 

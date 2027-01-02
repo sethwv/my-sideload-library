@@ -1,0 +1,24 @@
+{{define "goodreads_api"}}
+<p class="muted">API (Experimental) supports public shelves only. It is unofficial and may stop working. Selected shelves refresh daily, with an hourly retry after failures. You can also sync manually, or use CSV if unavailable. Switching to CSV stops automatic refreshes.</p>
+{{if .GoodreadsConnection}}{{if .GoodreadsConnection.LastError}}<p class="error">{{.GoodreadsConnection.LastError}}</p>{{end}}{{end}}
+<form method="POST" action="/account/connections/goodreads/api/discover" class="modal-field-form">
+  {{template "csrf_field" .}}
+  <label>Goodreads user ID or profile URL <input type="text" name="profile" value="{{.GoodreadsProfileID}}" placeholder="https://www.goodreads.com/user/show/12345678" required></label>
+  <button type="submit">Discover shelves</button>
+</form>
+{{if .GoodreadsAPIShelves}}
+<form method="POST" action="/account/connections/goodreads/api/sync" class="modal-field-form">
+  {{template "csrf_field" .}}
+  <input type="hidden" name="profile" value="{{.GoodreadsProfileID}}">
+  <h3>Sync these public shelves</h3>
+  {{range .GoodreadsAPIShelves}}<label><input type="checkbox" name="shelves" value="{{.RemoteKey}}" {{if .Selected}}checked{{end}}> {{.Name}}</label><br>{{end}}
+  {{if .GoodreadsReplaceProfile}}<p><label><input type="checkbox" name="replace_profile" required> Replace my previously imported library with this profile's selected shelves after a successful sync.</label></p>{{end}}
+  <button type="submit">Sync Goodreads shelves</button>
+</form>
+{{end}}
+{{if .GoodreadsShelves}}
+<details><summary>Currently imported shelves</summary><ul>
+  {{range .GoodreadsShelves}}<li>{{.Name}} ({{.ItemCount}} books){{if .Selected}}, selected{{end}}</li>{{end}}
+</ul></details>
+{{end}}
+{{end}}

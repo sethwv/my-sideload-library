@@ -218,6 +218,7 @@ func main() {
 	taskManager.Register(tasks.Task{Key: "chaptarr-refresh-scheduler", Name: "Chaptarr refresh scheduler", Kind: tasks.KindService}, nil)
 	taskManager.Register(tasks.Task{Key: "digest-scheduler", Name: "Digest scheduler", Kind: tasks.KindService}, nil)
 	taskManager.Register(tasks.Task{Key: "hardcover-shelf-sync-scheduler", Name: "Hardcover shelf sync scheduler", Kind: tasks.KindService}, nil)
+	srv.RegisterGoodreadsAPITasks(taskManager)
 	srv.Tasks = taskManager
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -262,6 +263,9 @@ func main() {
 	}
 	if err := taskManager.StartService(ctx, "hardcover-shelf-sync-scheduler", srv.RunHardcoverShelfSyncScheduler); err != nil {
 		fatal(serverLog, "start Hardcover shelf sync scheduler", err)
+	}
+	if err := taskManager.StartService(ctx, "goodreads-api-shelf-sync-scheduler", srv.RunGoodreadsAPIShelfSyncScheduler); err != nil {
+		fatal(serverLog, "start Goodreads shelf sync scheduler", err)
 	}
 
 	mux := http.NewServeMux()
@@ -337,6 +341,10 @@ func main() {
 	mux.Handle("POST /account/connections/goodreads", authn.RequireFull(protectedPost(http.HandlerFunc(srv.AccountGoodreadsUpload))))
 	mux.Handle("POST /account/connections/goodreads/shelves", authn.RequireFull(protectedPost(http.HandlerFunc(srv.AccountGoodreadsShelves))))
 	mux.Handle("POST /account/connections/goodreads/disconnect", authn.RequireFull(protectedPost(http.HandlerFunc(srv.AccountGoodreadsDisconnect))))
+	mux.Handle("POST /account/connections/goodreads/mode", authn.RequireFull(protectedPost(http.HandlerFunc(srv.AccountGoodreadsMode))))
+	// Experimental Goodreads routes can be removed independently of CSV.
+	mux.Handle("POST /account/connections/goodreads/api/discover", authn.RequireFull(protectedPost(http.HandlerFunc(srv.AccountGoodreadsAPIDiscover))))
+	mux.Handle("POST /account/connections/goodreads/api/sync", authn.RequireFull(protectedPost(http.HandlerFunc(srv.AccountGoodreadsAPISync))))
 	mux.Handle("POST /account/connections/hardcover", authn.RequireFull(protectedPost(http.HandlerFunc(srv.AccountHardcoverToken))))
 	mux.Handle("POST /account/connections/hardcover/shelves", authn.RequireFull(protectedPost(http.HandlerFunc(srv.AccountHardcoverShelves))))
 	mux.Handle("POST /account/connections/hardcover/disconnect", authn.RequireFull(protectedPost(http.HandlerFunc(srv.AccountHardcoverDisconnect))))

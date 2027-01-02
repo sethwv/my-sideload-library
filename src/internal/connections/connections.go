@@ -38,12 +38,18 @@ func (r *Registry) List() []Provider {
 }
 
 var DefaultRegistry = NewRegistry(
-	Provider{ID: "goodreads", Name: "Goodreads Import", Instructions: "Upload a Goodreads Library Export CSV.", Mode: "upload"},
+	Provider{ID: "goodreads", Name: "Goodreads Import", Instructions: "Import shelves using CSV by default, or choose API (Experimental).", Mode: "upload"},
 	Provider{ID: "hardcover", Name: "Hardcover Sync", Instructions: "Paste your personal Hardcover API token.", Mode: "token"},
 )
 
 type Source interface {
 	Snapshot(context.Context, string) (Snapshot, error)
+}
+
+// ShelfSource supports discovery and explicitly selected shelf retrieval.
+type ShelfSource interface {
+	Discover(context.Context, string) ([]Shelf, error)
+	Fetch(context.Context, string, []string) (Snapshot, error)
 }
 
 type Snapshot struct {

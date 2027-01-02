@@ -10,11 +10,15 @@
 
 {{if eq .ConnectionTab "goodreads"}}
 <section class="integration-card is-first-tab-active" aria-labelledby="goodreads-heading">
-  <!-- <h2 id="goodreads-heading">Goodreads Import</h2> -->
-  <p class="muted">Export your Goodreads library as CSV from <a href="https://www.goodreads.com/review/import" target="_blank" rel="noopener noreferrer">Goodreads Library Export</a>.</p>
-  <form method="POST" action="/account/connections/goodreads" enctype="multipart/form-data" class="modal-field-form">{{template "csrf_field" .}}<input type="file" name="file" accept=".csv,text/csv" required><button type="submit">{{if .GoodreadsConnection}}Update{{else}}Import{{end}} Goodreads CSV</button></form>
-  {{if .GoodreadsShelves}}<form id="goodreads-shelves-form" method="POST" action="/account/connections/goodreads/shelves" class="modal-field-form">{{template "csrf_field" .}}<h3>Sync these shelves</h3>{{range .GoodreadsShelves}}<label><input type="checkbox" name="shelf-{{.RemoteKey}}" {{if .Selected}}checked{{end}}> {{.Name}} ({{.ItemCount}} books)</label><br>{{end}}</form>{{end}}
-  {{if .GoodreadsConnection}}<div class="connection-actions">{{if .GoodreadsShelves}}<button type="submit" form="goodreads-shelves-form">Sync</button> {{end}}<form method="POST" action="/account/connections/goodreads/disconnect" class="inline-form" data-confirm="This removes your Goodreads data and its connected shelves." data-confirm-title="Remove Goodreads?">{{template "csrf_field" .}}<button type="submit">Remove Goodreads</button></form></div>{{end}}
+  <h2 id="goodreads-heading">Goodreads</h2>
+  <form method="POST" action="/account/connections/goodreads/mode" class="modal-field-form">
+    {{template "csrf_field" .}}
+    <label>Import mode <select name="mode">{{range .GoodreadsModes}}<option value="{{.Value}}" {{if eq $.GoodreadsMode .Value}}selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+    <button type="submit">Set mode</button>
+  </form>
+  <p class="muted">Changing mode does not change your imported books. Import or sync explicitly to update them.</p>
+  {{if eq .GoodreadsMode "api"}}{{template "goodreads_api" .}}{{else}}{{template "goodreads_csv" .}}{{end}}
+  {{if .GoodreadsConnection}}<div class="connection-actions"><form method="POST" action="/account/connections/goodreads/disconnect" class="inline-form" data-confirm="This removes your Goodreads data and its connected shelves." data-confirm-title="Remove Goodreads?">{{template "csrf_field" .}}<button type="submit">Remove Goodreads</button></form></div>{{end}}
 </section>
 {{else}}
 <section class="integration-card" aria-labelledby="hardcover-heading">
