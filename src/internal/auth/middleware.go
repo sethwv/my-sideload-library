@@ -13,6 +13,7 @@ type contextKey int
 const (
 	usernameContextKey contextKey = iota
 	restrictedContextKey
+	impersonatorContextKey
 )
 
 // RequireAuth redirects to /login (preserving the original path as ?next=)
@@ -28,7 +29,8 @@ const (
 // handlers/RequireFull/RequireAdmin.
 func (a *Authenticator) RequireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		username, restricted, ok := a.VerifySession(r)
+		identity, ok := a.readSession(r, false)
+		username, restricted := identity.username, identity.restricted
 		if !ok {
 			if token := r.URL.Query().Get("token"); token != "" {
 				if u, valid := a.users.VerifyBookmarkToken(token); valid {
@@ -45,6 +47,9 @@ func (a *Authenticator) RequireAuth(next http.Handler) http.Handler {
 		}
 		ctx := context.WithValue(r.Context(), usernameContextKey, username)
 		ctx = context.WithValue(ctx, restrictedContextKey, restricted)
+		if identity.actor != nil {
+			ctx = context.WithValue(ctx, impersonatorContextKey, identity.actor.Username)
+		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

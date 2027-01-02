@@ -14,6 +14,14 @@
 <body>
 <div id="modal-backdrop"></div>
 <div class="container">
+{{if .Impersonator}}
+<aside class="impersonation-banner" aria-label="User impersonation">
+  Logged in as <strong>{{.ImpersonatedUsername}}</strong> on behalf of <strong>{{.Impersonator}}</strong>. Changes affect this user's account.
+  <form method="POST" action="/account/impersonation/stop" class="inline-form">
+    {{template "csrf_field" .}}<button type="submit">Return to admin</button>
+  </form>
+</aside>
+{{end}}
 {{template "content" .}}
 </div>
 {{template "confirmation_modal" .}}

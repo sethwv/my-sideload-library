@@ -356,3 +356,51 @@
     - selector: "#invite-user-modal:visible"
       label: Send a role-specific email invitation
       placement: top
+
+- id: admin-impersonate-user
+  title: Log in as a user
+  description: The Log in as action is available only to accounts with the Admin role.
+  actions:
+    - login
+    - ensure_member: Screenshot reader
+  annotations:
+    - selector: '.admin-users tr:has-text("Screenshot reader") form[action$="/impersonate"] button'
+      label: Admins can log in as another enabled user
+      placement: bottom
+
+- id: admin-impersonation-confirmation
+  title: Confirm user impersonation
+  description: Confirm that changes made while impersonating will affect the selected user's account.
+  actions:
+    - login
+    - ensure_member: Screenshot reader
+    - impersonation_confirmation: Screenshot reader
+  annotations:
+    - selector: "#confirmation-modal:visible"
+      label: Confirm before switching to the user's account
+      placement: top
+
+- id: impersonation-banner
+  title: Impersonation banner
+  description: The banner identifies the impersonated user and original administrator and provides a return action.
+  actions:
+    - login
+    - ensure_member: Screenshot reader
+    - impersonate: Screenshot reader
+  annotations:
+    - selector: ".impersonation-banner"
+      label: See whose account you are using and return to admin here
+      placement: bottom
+
+- id: impersonation-return
+  title: Return to the administrator account
+  description: Returning restores the original administrator session and user-management controls.
+  actions:
+    - login
+    - ensure_member: Screenshot reader
+    - impersonate: Screenshot reader
+    - return_to_admin
+  annotations:
+    - selector: '.admin-users tr:has-text("Screenshot reader") form[action$="/impersonate"] button'
+      label: Back in the original administrator account
+      placement: bottom

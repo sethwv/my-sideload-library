@@ -10,6 +10,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Added
 
 - Added administrator controls to disable accounts and configurable access capabilities for individual users.
+- Added admin-role-only user impersonation with a visible session banner, a return-to-admin action, and start/end audit logs.
 - Added private, shared, and public shelves with member management, configurable creation limits, and administrator shelf management.
 - Added quick Favourites, Recent, and full shelf-picker controls to book details, including shelf downloads in EPUB and KEPUB formats.
 - Added self-service email settings.

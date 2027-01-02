@@ -21,7 +21,9 @@ func (a *Authenticator) CSRFToken(r *http.Request) string {
 	if err != nil || cookie.Value == "" {
 		return ""
 	}
-	if _, _, ok := a.VerifySession(r); !ok {
+	// A disabled/deleted impersonation target must not strand the admin. Only
+	// the dedicated return middleware accepts that session for an action.
+	if _, ok := a.readSession(r, true); !ok {
 		return ""
 	}
 	mac := hmac.New(sha256.New, a.secret)

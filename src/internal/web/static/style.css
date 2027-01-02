@@ -98,6 +98,13 @@ button:hover { background: #f7f7f7; }
   outline-offset: 2px;
 }
 .inline-form { display: inline; }
+
+.impersonation-banner {
+  border: 2px solid currentColor;
+  padding: 0.75em;
+  margin-bottom: 1em;
+}
+.impersonation-banner button { margin: 0.4em 0; }
 .connection-actions { margin-top: 1em; }
 .connection-tab-check { display: inline-block; vertical-align: -0.15em; }
 .btn-link {

@@ -81,11 +81,13 @@ func (a *Authenticator) issueSession(w http.ResponseWriter, r *http.Request, use
 	if restricted {
 		payload += "|restricted"
 	}
-	token := a.sign(payload)
+	a.setSessionCookie(w, r, payload, expires)
+}
 
+func (a *Authenticator) setSessionCookie(w http.ResponseWriter, r *http.Request, payload string, expires time.Time) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     CookieName,
-		Value:    token,
+		Value:    a.sign(payload),
 		Path:     "/",
 		HttpOnly: true,
 		Secure:   isSecureRequest(r),
@@ -118,33 +120,63 @@ func isSecureRequest(r *http.Request) bool {
 // cookie. A cookie issued before restricted sessions existed has no third
 // field and is treated as full, matching its original (only) meaning.
 func (a *Authenticator) VerifySession(r *http.Request) (username string, restricted bool, ok bool) {
+	identity, valid := a.readSession(r, false)
+	return identity.username, identity.restricted, valid
+}
+
+type sessionIdentity struct {
+	username   string
+	restricted bool
+	expires    time.Time
+	actor      *users.User
+	targetID   int64
+}
+
+// allowUnavailableTarget is used only for returning to the original admin.
+// Actor identity, role, enabled state, signature, and expiry are always checked.
+func (a *Authenticator) readSession(r *http.Request, allowUnavailableTarget bool) (sessionIdentity, bool) {
+	invalid := sessionIdentity{}
 	c, err := r.Cookie(CookieName)
 	if err != nil || c.Value == "" {
-		return "", false, false
+		return invalid, false
 	}
 
 	payload, verified := a.verify(c.Value)
 	if !verified {
-		return "", false, false
+		return invalid, false
 	}
 
-	parts := strings.SplitN(payload, "|", 3)
-	if len(parts) < 2 || parts[0] == "" {
-		return "", false, false
+	parts := strings.Split(payload, "|")
+	if (len(parts) != 2 && len(parts) != 3) || parts[0] == "" {
+		return invalid, false
 	}
 	exp, err := strconv.ParseInt(parts[1], 10, 64)
 	if err != nil {
-		return "", false, false
+		return invalid, false
 	}
 	if time.Now().Unix() >= exp {
-		return "", false, false
+		return invalid, false
+	}
+	identity := sessionIdentity{username: parts[0], expires: time.Unix(exp, 0)}
+	if len(parts) == 3 {
+		if parts[2] == "restricted" {
+			identity.restricted = true
+		} else if !a.readImpersonationMarker(&identity, parts[2]) {
+			return invalid, false
+		}
 	}
 	user, err := a.users.UserByUsername(parts[0])
-	if err != nil || user == nil || !user.Enabled {
-		return "", false, false
+	if err != nil {
+		return invalid, false
 	}
-	restricted = len(parts) == 3 && parts[2] == "restricted"
-	return parts[0], restricted, true
+	if identity.actor != nil {
+		if !allowUnavailableTarget && (user == nil || !user.Enabled || user.InvitePending || user.ID != identity.targetID) {
+			return invalid, false
+		}
+	} else if user == nil || !user.Enabled {
+		return invalid, false
+	}
+	return identity, true
 }
 
 func (a *Authenticator) sign(payload string) string {

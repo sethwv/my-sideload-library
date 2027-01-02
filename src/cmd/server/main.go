@@ -309,6 +309,8 @@ func main() {
 	mux.Handle("POST /admin/users", authn.RequireManageUsers(protectedPost(http.HandlerFunc(srv.AdminUsersCreate))))
 	mux.Handle("POST /admin/users/{id}/role", authn.RequireManageUsers(protectedPost(http.HandlerFunc(srv.AdminUsersSetRole))))
 	mux.Handle("POST /admin/users/{id}/permissions", authn.RequireManageUsers(protectedPost(http.HandlerFunc(srv.AdminUsersSetPermission))))
+	mux.Handle("POST /admin/users/{id}/impersonate", authn.RequireAdmin(protectedPost(http.HandlerFunc(srv.AdminUsersImpersonate))))
+	mux.Handle("POST /account/impersonation/stop", authn.RequireImpersonation(protectedPost(http.HandlerFunc(srv.StopImpersonation))))
 	mux.Handle("POST /admin/users/{id}/enabled", authn.RequireManageUsers(protectedPost(http.HandlerFunc(srv.AdminUsersSetEnabled))))
 	mux.Handle("POST /admin/users/{id}/delete", authn.RequireManageUsers(protectedPost(http.HandlerFunc(srv.AdminUsersDelete))))
 	mux.Handle("POST /admin/users/{id}/reset-password", authn.RequireManageUsers(protectedPost(http.HandlerFunc(srv.AdminUsersResetPassword))))

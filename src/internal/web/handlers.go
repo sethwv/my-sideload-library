@@ -110,27 +110,32 @@ func (s *Server) baseData(r *http.Request) (data map[string]any, shelves []index
 	}
 
 	csrfToken := ""
+	impersonator, impersonatedUsername := "", ""
 	if s.Auth != nil {
 		csrfToken = s.Auth.CSRFToken(r)
+		impersonator, impersonatedUsername, _ = s.Auth.Impersonation(r)
 	}
 	data = map[string]any{
-		"Username":         username,
-		"IsAdmin":          isAdmin,
-		"CanManageUsers":   canManageUsers,
-		"CanManageServer":  canManageServer,
-		"CanBookmark":      canBookmark,
-		"CanOwnShelves":    canOwnShelves,
-		"CanManageShelves": canManageShelves,
-		"AdminURL":         adminURL,
-		"Restricted":       auth.IsRestricted(r.Context()),
-		"Shelves":          shelves,
-		"VisibleShelves":   visibleShelves,
-		"SiteName":         s.SiteName,
-		"CurrentURL":       r.URL.RequestURI(),
-		"BuildVersion":     s.BuildVersion,
-		"BuildDate":        s.BuildDate,
-		"KepubEnabled":     kepubSettings.Enabled,
-		"CSRFToken":        csrfToken,
+		"Username":             username,
+		"IsAdmin":              isAdmin,
+		"CanImpersonate":       isAdmin && impersonator == "",
+		"Impersonator":         impersonator,
+		"ImpersonatedUsername": impersonatedUsername,
+		"CanManageUsers":       canManageUsers,
+		"CanManageServer":      canManageServer,
+		"CanBookmark":          canBookmark,
+		"CanOwnShelves":        canOwnShelves,
+		"CanManageShelves":     canManageShelves,
+		"AdminURL":             adminURL,
+		"Restricted":           auth.IsRestricted(r.Context()),
+		"Shelves":              shelves,
+		"VisibleShelves":       visibleShelves,
+		"SiteName":             s.SiteName,
+		"CurrentURL":           r.URL.RequestURI(),
+		"BuildVersion":         s.BuildVersion,
+		"BuildDate":            s.BuildDate,
+		"KepubEnabled":         kepubSettings.Enabled,
+		"CSRFToken":            csrfToken,
 	}
 	return data, shelves, nil
 }
@@ -292,6 +297,9 @@ func (s *Server) SetupSubmit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) Logout(w http.ResponseWriter, r *http.Request) {
+	if actor, target, ok := s.Auth.Impersonation(r); ok {
+		s.log().Info("admin impersonation ended", "actor", actor, "target", target, "reason", "logout")
+	}
 	s.Auth.ClearSession(w, r)
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }

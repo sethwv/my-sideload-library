@@ -63,6 +63,31 @@ async function openModal(page, modalID) {
   await page.locator(`#${modalID}:visible`).waitFor();
 }
 
+function memberRow(page, name) {
+  return page.getByRole("row").filter({ has: page.getByRole("cell", { name, exact: true }) });
+}
+
+async function ensureMember(page, name) {
+  await page.goto(`${baseURL}/admin/users`, { waitUntil: "networkidle" });
+  if (await memberRow(page, name).count() === 0) {
+    await openModal(page, "add-user-modal");
+    await page.locator("#add-username").fill(name);
+    await page.locator("#add-password").fill("screenshot-fixture-password");
+    await page.locator("#add-role").selectOption("member");
+    await Promise.all([
+      page.waitForNavigation(),
+      page.locator('#add-user-modal form button[type="submit"]').click(),
+    ]);
+  }
+  await memberRow(page, name).getByRole("button", { name: "Log in as", exact: true }).waitFor();
+}
+
+async function showImpersonationConfirmation(page, name) {
+  await page.goto(`${baseURL}/admin/users`, { waitUntil: "networkidle" });
+  await memberRow(page, name).getByRole("button", { name: "Log in as", exact: true }).click();
+  await page.locator("#confirmation-modal:visible").waitFor();
+}
+
 async function runAction(page, context, action, scenarioID) {
   const [name, value] = actionEntry(action, scenarioID);
   switch (name) {
@@ -153,6 +178,28 @@ async function runAction(page, context, action, scenarioID) {
       await openModal(page, modalID);
       return;
     }
+    case "ensure_member":
+      await ensureMember(page, resolve(value, context, scenarioID));
+      return;
+    case "impersonation_confirmation":
+      await showImpersonationConfirmation(page, resolve(value, context, scenarioID));
+      return;
+    case "impersonate":
+      await showImpersonationConfirmation(page, resolve(value, context, scenarioID));
+      await Promise.all([
+        page.waitForURL(`${baseURL}/`),
+        page.locator("#confirmation-modal").getByRole("button", { name: "Confirm", exact: true }).click(),
+      ]);
+      await page.locator(".impersonation-banner").waitFor();
+      return;
+    case "return_to_admin":
+      if (value !== undefined) throw new Error(`Screenshot ${scenarioID} return_to_admin does not accept a value`);
+      await Promise.all([
+        page.waitForURL(`${baseURL}/admin/users`),
+        page.locator('form[action="/account/impersonation/stop"] button[type="submit"]').click(),
+      ]);
+      await page.locator(".impersonation-banner").waitFor({ state: "detached" });
+      return;
     default:
       throw new Error(`Screenshot ${scenarioID} uses unknown action ${name}`);
   }

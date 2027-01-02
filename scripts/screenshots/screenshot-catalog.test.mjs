@@ -48,7 +48,22 @@ test('catalogue covers every rendered application page', async () => {
     'account-password', 'account-preferences', 'account-shelves',
     'admin-users', 'admin-shelves', 'admin-server', 'admin-tasks', 'admin-settings', 'admin-smtp',
     'enrichment-chaptarr', 'metadata-edit',
+    'admin-impersonate-user', 'admin-impersonation-confirmation', 'impersonation-banner', 'impersonation-return',
   ];
 
   for (const id of required) assert.ok(ids.has(id), `Missing screenshot coverage for application page: ${id}`);
+});
+
+test('impersonation scenarios use a synthetic member and cover switching back', async () => {
+  const catalogue = await readFile(path.join(root, 'docs/_data/screenshots.yml'), 'utf8');
+  const scenarios = new Map(parse(catalogue).map((scenario) => [scenario.id, scenario]));
+  for (const id of ['admin-impersonate-user', 'admin-impersonation-confirmation', 'impersonation-banner', 'impersonation-return']) {
+    const scenario = scenarios.get(id);
+    assert.equal(scenario.actions[0], 'login');
+    assert.deepEqual(scenario.actions[1], { ensure_member: 'Screenshot reader' });
+    assert.ok(scenario.annotations.length > 0);
+  }
+  assert.deepEqual(scenarios.get('admin-impersonation-confirmation').actions.at(-1), { impersonation_confirmation: 'Screenshot reader' });
+  assert.deepEqual(scenarios.get('impersonation-banner').actions.at(-1), { impersonate: 'Screenshot reader' });
+  assert.equal(scenarios.get('impersonation-return').actions.at(-1), 'return_to_admin');
 });
