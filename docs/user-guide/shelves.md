@@ -30,3 +30,9 @@ Open **Account** then **Shelves** to create a personal shelf, browse it, rename 
 {% include screenshot-pair.html id="shelf-settings" %}
 
 From a shelf page, **Download** opens individual EPUB or KEPUB links for books on the current page. It is not a ZIP or full-library export.
+
+## Goodreads connected shelves
+
+Use **Account → Connections → Goodreads** to choose which Goodreads shelves appear in your library. These are read-only, import-managed shelves. Books available locally can be downloaded; unmatched books can appear as missing items.
+
+CSV imports update when you upload a new export. API (Experimental) mode refreshes selected public shelves daily and lets you sync on demand. See [Goodreads Imports]({% link user-guide/goodreads.md %}) for setup and refresh behavior.

@@ -14,6 +14,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Added quick Favourites, Recent, and full shelf-picker controls to book details, including shelf downloads in EPUB and KEPUB formats.
 - Added self-service email settings.
 - Added Goodreads connected shelves that import selected source shelves, retain source ordering, match local books, and enrich unmatched items with Hardcover metadata and cached covers.
+- Added a Goodreads import mode selector with CSV as the default and an optional API (Experimental) mode, including daily refresh, hourly retries, and protection against incomplete updates.
 - Added selected-shelf enrichment controls, retry actions, and queue status for connected shelves.
 - Added personal Hardcover shelf connections with scheduled daily synchronization, on-demand sync, and per-account sync status.
 - Added configurable structured logging, optional HTTP access records, and sensitive-data redaction.
